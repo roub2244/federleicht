@@ -3,7 +3,7 @@ import './style.css';
 import './paint.js'; // Farbflächen auf Canvas (gegen den Dunkelmodus von Samsung Internet)
 import { View, PAGE_WIDTH, PAGE_HEIGHT } from './view.js';
 import { NoteDocument, createPage, END_SPACE } from './document.js';
-import { DEFAULT_TEMPLATE, drawThumbnail, paperColor } from './templates.js';
+import { DEFAULT_TEMPLATE, drawThumbnail, paperColor, paperGrid, MM } from './templates.js';
 import { setupPages } from './pages.js';
 import { Renderer } from './renderer.js';
 import { createStroke, buildPath, tailBox, finishStroke, fillStroke, strokeHit, cutStroke, inkTheme, setInkTheme, displayColor } from './ink.js';
@@ -13,7 +13,7 @@ import { History } from './history.js';
 import { LiftTracker } from './lift.js';
 import { Steadier } from './steady.js';
 import { setupTextEditor } from './texteditor.js';
-import { loadFonts, onFontsChanged, updateTextBox } from './text.js';
+import { loadFonts, onFontsChanged, updateTextBox, createTextItem, MIN_WIDTH } from './text.js';
 import { loadTools, saveTools, activeStyle, settingsOf } from './tools.js';
 import { setupToolbar } from './toolbar.js';
 import { setupWheel } from './wheel.js';
@@ -30,8 +30,9 @@ import { setupClaudeMenu } from './claudemenu.js';
 import { computeFill, createFill } from './fill.js';
 import { openImageEditor } from './imageeditor.js';
 import { setupLaser } from './laser.js';
-import { setupToolbarConfig } from './toolbarconfig.js';
+import { setAnchorFallback, setupToolbarConfig } from './toolbarconfig.js';
 import { setupMoreMenu } from './moremenu.js';
+import { setupToolbox } from './toolbox.js';
 import { openOptions, closeOptions, optionsOpen } from './optionspopup.js';
 import { setupAreaPick } from './areapick.js';
 import { setupRuler } from './ruler.js';
@@ -42,6 +43,9 @@ import { setupAssist } from './assist.js';
 import { convertHandwriting } from './convert.js';
 import { setupAudio } from './audio.js';
 import { setupMathHelp, MATH_ICON } from './mathhelp.js';
+import { setupFuncPanel, PLOT_ICON, GRAPH_PEN_ICON } from './funcpanel.js';
+import { buildPlot } from './plot.js';
+import { beautify as beautifyGraph } from './graph.js';
 import { setupContents, TOC_ICON } from './contents.js';
 import { HW_ICON, createHomework, editHomework, drawHomework, hitHomework, withBox } from './homework.js';
 
@@ -104,6 +108,7 @@ let assist = null;       // Handschrifthilfe (siehe assist.js), wird weiter unte
 let lasering = false;
 let contents = null;     // Inhaltsverzeichnis-Leiste (siehe contents.js), wird weiter unten eingerichtet
 let moreMenu = null;     // ⋮-Menü oben rechts (siehe moremenu.js)
+let toolbox = null;      // Werkzeugkasten ⊞ (siehe toolbox.js)
 let picking = false;     // Stift zieht gerade einen Rahmen (Bereich wählen, siehe areapick.js)    // Laserpointer: Stift liegt gerade auf (siehe laser.js)
 
 // Rückgängig/Wiederholen: bei jeder Änderung die Knöpfe an- oder ausgrauen
@@ -502,6 +507,11 @@ function finishCurrentStroke() {
   }
   delete current.recStart;
   finishStroke(current);
+  // Graph-Stift: gerade Achsen und glatte Kurven statt der Skizze (siehe graph.js)
+  if (tools.graph && current.box && doc.pages.includes(currentPage) && graphStroke(currentPage, current)) {
+    current = null;
+    return;
+  }
   if (current.box && doc.pages.includes(currentPage)) {
     currentPage.strokes.push(current); // hat das höchste z, gehört also ans Ende
     renderer.commitStroke(current, doc.pages.indexOf(currentPage), finalTail(current));
@@ -1666,6 +1676,7 @@ moreMenu = setupMoreMenu({
   sections: () => {
     const groups = new Map();
     for (const e of moreEntries) {
+      if (e.group === 'Extras') continue; // Sprachaufnahme, Mathe-Hilfe … stehen im Werkzeugkasten
       const row = e.row();
       if (!row) continue;
       if (!groups.has(e.group)) groups.set(e.group, []);
@@ -1673,7 +1684,8 @@ moreMenu = setupMoreMenu({
     }
     return [...groups].map(([title, rows]) => ({ title, rows }));
   },
-  hiddenItems: () => toolbarConfig.hiddenItems(),
+  // Werkzeuge stehen im Werkzeugkasten, hier nur die Knöpfe von rechts
+  hiddenItems: () => toolbarConfig.hiddenItems().filter((h) => h.section === 'actions' && !['insert', 'addpage', 'template'].includes(h.id)),
   customize() {
     closeAllPopups();
     toolbarConfig.open();
@@ -1683,6 +1695,8 @@ moreMenu = setupMoreMenu({
     pages.closePopup();
     mediaMenu?.close();
     claudeMenu?.close();
+    toolbox?.close();
+    closeOptions();
   },
 });
 
@@ -1755,6 +1769,11 @@ const mathHelp = setupMathHelp({
     return { page: doc.pages[i], x: Math.max(30, x - 160), y: y - doc.top(i) };
   },
   pickArea: () => startMath(true),
+  // Funktion erkannt (f(x) = …) oder Knopf „Funktion zeichnen“ in der Mathe-Hilfe
+  plot(text) {
+    mathHelp.close();
+    funcPanel.open(text);
+  },
 });
 async function startMath(fromPanel = false) {
   if (!note) return;
@@ -1789,6 +1808,168 @@ moreEntries.push({
       run: () => startMath(),
     },
 });
+// ---------- Funktionen zeichnen + Graph-Stift (siehe funcpanel.js, plot.js, graph.js) ----------
+const plotButton = document.getElementById('btn-plot');
+const graphButton = document.getElementById('btn-graph');
+const funcPanel = setupFuncPanel({
+  penColor: () => displayColor(activeStyle(tools).color),
+  place: placePlot,
+});
+plotButton.addEventListener('click', () => {
+  closeAllPopups();
+  if (funcPanel.isOpen) return funcPanel.close();
+  mathHelp.close();
+  funcPanel.open();
+});
+
+// Linienzug -> fertiger Strich (gleichmäßig dick, wie eine Form)
+function lineStroke(pts, color, size, shape) {
+  const stroke = createStroke({ tool: 'pen', penType: 'ballpoint', color, size, simulatePressure: false, shape, z: nextZ++ });
+  stroke.points = densify(pts, false, 0.5, 2.5, false);
+  return finishStroke(stroke);
+}
+
+// Kleiner Text (Zahlen an den Achsen, Namen, Koordinaten)
+function labelItem(l) {
+  const w = Math.max(MIN_WIDTH, l.text.length * l.size * 0.62 + 10);
+  const x = l.align === 'right' ? l.x - w : l.align === 'center' ? l.x - w / 2 : l.x;
+  const empty = createTextItem({ x, y: l.y - l.size * 0.68, w, z: nextZ++, style: { f: 'sans', s: l.size, c: l.color, i: Boolean(l.italic) } });
+  // neues Objekt (das Layout des leeren Felds ist schon zwischengespeichert)
+  const a = l.align === 'right' ? 'right' : l.align === 'center' ? 'center' : 'left';
+  return updateTextBox({ ...empty, paras: [{ a, l: null, runs: [{ ...empty.paras[0].runs[0], t: l.text }] }], box: null });
+}
+
+// Koordinatensystem + Graphen aufs Blatt: auf die Stelle tippen, wo sich die Achsen kreuzen sollen
+async function placePlot(spec) {
+  if (!note) return false;
+  closeAllPopups();
+  plotButton.classList.add('on');
+  const result = await areaPick.start({
+    title: 'Funktion zeichnen',
+    hint: 'Tippe mit dem Stift, wo sich die Achsen kreuzen sollen – es rastet auf den Kästchen ein',
+    icon: PLOT_ICON,
+    tap: true,
+  });
+  plotButton.classList.remove('on');
+  if (!result?.point) return false;
+  const page = result.page;
+  const grid = paperGrid(page.template);
+  const cell = grid?.step || 5 * MM;
+  let ux = cell * spec.unit;
+  let uy = ux;
+  // Zu groß für die Seite? Dann kleinere Einheit (in ganzen Kästchen, sonst frei)
+  const fit = (span, max, u) => {
+    if (span * u <= max) return u;
+    const k = Math.floor(max / span / cell);
+    return k >= 1 ? k * cell : max / span;
+  };
+  ux = fit(spec.xmax - spec.xmin, PAGE_WIDTH - 90, ux);
+  uy = fit(spec.ymax - spec.ymin, PAGE_HEIGHT * 0.8, uy);
+  // Wo kreuzen sich die Achsen? (0|0) – oder der Rand, wenn 0 nicht im Bereich liegt
+  const ax = spec.xmin <= 0 && spec.xmax >= 0 ? 0 : spec.xmin;
+  const ay = spec.ymin <= 0 && spec.ymax >= 0 ? 0 : spec.ymin;
+  const snap = (v, o) => (grid ? o + Math.round((v - o) / grid.step) * grid.step : v);
+  let cx = snap(result.point[0], grid?.ox || 0);
+  let cy = snap(result.point[1], grid?.oy || 0);
+  // Ganz aufs Blatt schieben (in ganzen Kästchen)
+  const left = cx + (spec.xmin - ax) * ux - 20;
+  const right = cx + (spec.xmax - ax) * ux + 40;
+  const top = cy - (spec.ymax - ay) * uy - 30;
+  const bottom = cy + (ay - spec.ymin) * uy + 30;
+  const shift = (lo, hi, max) => (lo < 0 ? -lo : hi > max ? max - hi : 0);
+  const step = grid?.step || 1;
+  cx += Math.ceil(Math.abs(shift(left, right, PAGE_WIDTH)) / step) * step * Math.sign(shift(left, right, PAGE_WIDTH));
+  cy += Math.ceil(Math.abs(shift(top, bottom, PAGE_HEIGHT)) / step) * step * Math.sign(shift(top, bottom, PAGE_HEIGHT));
+  const pen = activeStyle(tools);
+  const color = pen.type === 'highlighter' ? '#000000' : pen.color;
+  const size = Math.max(1.6, Math.min(3, pen.type === 'highlighter' ? 2 : pen.size));
+  const plot = buildPlot({
+    ...spec,
+    fns: spec.fns.map((fn) => ({ ...fn, color: fn.color === 'pen' ? color : fn.color })),
+    ux,
+    uy,
+    ox: cx - ax * ux,
+    oy: cy + ay * uy,
+    axisColor: color,
+    size,
+  });
+  const added = [
+    ...plot.lines.map((l) => lineStroke(l.pts, l.color, l.size, l.role === 'graph' ? 'graph' : l.role === 'axis' ? 'axis' : 'mark')),
+    ...plot.labels.map(labelItem),
+  ];
+  commitChanges([{ page, added, removed: [] }]);
+  toast('Graph gezeichnet – mit dem Lasso verschiebbar', { label: 'Rückgängig', run: undo });
+  return true;
+}
+
+// Graph-Stift an/aus (wie die Handschrifthilfe: an -> nochmal antippen = Einstellungen)
+function applyGraphButton() {
+  graphButton.classList.toggle('on', tools.graph);
+  graphButton.setAttribute('aria-pressed', String(tools.graph));
+}
+function setGraphPen(on) {
+  tools.graph = on;
+  saveTools(tools);
+  applyGraphButton();
+}
+graphButton.addEventListener('click', () => {
+  if (optionsOpen(graphButton)) return closeOptions();
+  closeAllPopups();
+  if (!tools.graph) {
+    setGraphPen(true);
+    if (tools.tool !== 'pen') toolbar.setTool('pen');
+    toast('Graph-Stift an: Achsen und Kurve einfach skizzieren – sie werden sauber');
+    return;
+  }
+  openOptions(graphButton, {
+    title: 'Graph-Stift',
+    rows: [
+      { type: 'switch', key: 'on', main: true, label: 'Graph-Stift', hint: 'Skizzierte Achsen werden gerade Pfeile, Kurven glatte Graphen' },
+      { type: 'switch', key: 'curves', label: 'Kurven glätten', hint: 'Aus: nur die Achsen werden gerade' },
+      { type: 'switch', key: 'marks', label: 'Punkte markieren (×)', hint: 'Hoch-/Tiefpunkte und Nullstellen' },
+      { type: 'note', text: 'Erst die Achsen zeichnen, dann die Kurve. Schrift und kleine Striche bleiben, wie sie sind. Einmal „Rückgängig“ holt die Skizze zurück.' },
+    ],
+    get: (key) => (key === 'on' ? tools.graph : tools.graphOpts[key]),
+    set(key, value) {
+      if (key === 'on') return setGraphPen(value);
+      tools.graphOpts[key] = value;
+      saveTools(tools);
+    },
+  });
+});
+applyGraphButton();
+
+// Fertiger Strich mit dem Graph-Stift: Achse oder Kurve daraus machen (true = ersetzt)
+let graphHintShown = false;
+function graphStroke(page, stroke) {
+  if (stroke.tool !== 'pen' || stroke.shape || stroke.straight) return false;
+  let out = null;
+  try {
+    out = beautifyGraph(page, stroke.points, stroke.size, { curves: tools.graphOpts.curves });
+  } catch (err) {
+    console.warn('Graph-Stift', err);
+    return false;
+  }
+  if (!out || out.kind === 'none') {
+    if (out?.reason === 'no-axes' && !graphHintShown) {
+      graphHintShown = true;
+      toast('Graph-Stift: Zeichne zuerst die Achsen – dann wird die Kurve sauber');
+    }
+    return false;
+  }
+  const added = out.lines.map((l) => lineStroke(l.pts, stroke.color, stroke.size, l.role));
+  if (tools.graphOpts.marks) {
+    const r = Math.max(5, stroke.size * 2.4);
+    for (const [x, y] of out.marks) {
+      added.push(lineStroke([[x - r, y - r], [x + r, y + r]], stroke.color, stroke.size * 0.85, 'mark'));
+      added.push(lineStroke([[x + r, y - r], [x - r, y + r]], stroke.color, stroke.size * 0.85, 'mark'));
+    }
+  }
+  renderer.setOverlay(null);
+  commitChanges([{ page, added, removed: [] }]);
+  return true;
+}
+
 // ---------- Inhaltsverzeichnis + Markierungen „Für zuhause“ (siehe contents.js, homework.js) ----------
 const tocButton = document.getElementById('btn-toc');
 const hwButton = document.getElementById('btn-homework');
@@ -1912,20 +2093,76 @@ moreEntries.push({
 
 // Mathe-Zeichen tippen: neues Textfeld in der Mitte + Mathe-Schreibmenü (siehe mathkeys.js)
 const MATHKEYS_ICON = '<svg viewBox="0 0 24 24"><path d="M17 5H7l6 7-6 7h10"/></svg>';
-moreEntries.push({
-  group: 'Extras',
-  row: () =>
-    note && {
-      icon: MATHKEYS_ICON,
-      label: 'Mathe-Zeichen tippen',
-      hint: 'x², √, ≤, π, ℝ, α … – auch im Text-Werkzeug über den ∑-Knopf',
-      run() {
-        const i = currentIndex();
-        const [x, y] = view.toPage(view.width / 2, view.height * 0.4);
-        textEditor.create(doc.pages[i], Math.max(30, x - 200), y - doc.top(i), nextZ++);
-        setTimeout(() => textEditor.openMath(), 60);
-      },
-    },
+function openMathKeys() {
+  if (!note) return;
+  const i = currentIndex();
+  const [x, y] = view.toPage(view.width / 2, view.height * 0.4);
+  textEditor.create(doc.pages[i], Math.max(30, x - 200), y - doc.top(i), nextZ++);
+  setTimeout(() => textEditor.openMath(), 60);
+}
+
+// ---------- Werkzeugkasten ⊞ (siehe toolbox.js): alles, was nicht dauernd in der Leiste steht ----------
+const toolboxButton = document.getElementById('btn-toolbox');
+const TOOLBOX_GROUPS = [
+  { title: 'Zeichnen', ids: ['pen', 'highlighter', 'eraser', 'lasso', 'shape', 'fill', 'text', 'laser'] },
+  { title: 'Mathe', ids: ['math', 'plot', 'graph', 'ruler', 'mathkeys'] },
+  { title: 'Schreibhilfen', ids: ['assist', 'convert', 'record'] },
+  { title: 'Einfügen und Seiten', ids: ['insert', 'addpage', 'template'] },
+];
+const TOOLBOX_HINTS = {
+  math: 'Aufgabe einrahmen: ausrechnen, Gleichung lösen',
+  plot: 'f(x) eingeben – Graph mit Nullstellen, Hoch-/Tiefpunkten',
+  graph: 'Achsen und Kurve skizzieren – werden sauber',
+  ruler: 'Gerade Linien und Winkel',
+  mathkeys: 'x², √, ≤, π, ℝ, α … als Text',
+  assist: 'Zeilen geraderücken, Hilfslinie',
+  convert: 'Handschrift einrahmen – wird Text',
+  record: 'Ton aufnehmen, Schrift läuft mit',
+};
+toolbox = setupToolbox({
+  groups() {
+    return TOOLBOX_GROUPS.map((g) => ({
+      title: g.title,
+      items: g.ids
+        .map((id) => {
+          if (id === 'mathkeys') {
+            return { id, name: 'Mathe-Zeichen tippen', hint: TOOLBOX_HINTS.mathkeys, icon: MATHKEYS_ICON, pinnable: false, run: openMathKeys };
+          }
+          const info = toolbarConfig.info(id);
+          if (!info || info.element.hidden) return null;
+          const el = info.element;
+          return {
+            id,
+            name: info.name.replace('Einfügen (Bild, Foto, PDF)', 'Bild, Foto, PDF'),
+            hint: TOOLBOX_HINTS[id],
+            icon: info.icon,
+            inBar: info.inBar,
+            pinnable: true,
+            on: el.classList.contains('active') || el.classList.contains('on'),
+            run() {
+              // Werkzeug kommt hinten in die Leiste ("zuletzt benutzt"), dann wie dort antippen
+              setAnchorFallback(toolboxButton);
+              toolbarConfig.touchRecent(id);
+              requestAnimationFrame(() => el.click());
+            },
+          };
+        })
+        .filter(Boolean),
+    }));
+  },
+  pin: (id, on) => toolbarConfig.setOn(id, on),
+  customize() {
+    closeAllPopups();
+    toolbarConfig.open();
+  },
+  closeOtherPopups() {
+    closeOptions();
+    toolbar.closePopup();
+    pages.closePopup();
+    mediaMenu?.close();
+    claudeMenu?.close();
+    moreMenu?.close();
+  },
 });
 
 // Alle kleinen Menüs oben zu
@@ -1936,6 +2173,7 @@ function closeAllPopups() {
   mediaMenu?.close();
   claudeMenu?.close();
   moreMenu?.close();
+  toolbox?.close();
 }
 
 undoButton.addEventListener('click', undo);

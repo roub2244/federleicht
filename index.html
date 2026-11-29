@@ -129,6 +129,13 @@
             <path d="m13.5 10.5 5 6M18.5 10.5l-5 6" />
           </svg>
         </button>
+        <!-- Funktion zeichnen und Graph-Stift (siehe funcpanel.js, graph.js) -->
+        <button id="btn-plot" class="tool-btn aux-btn" title="Funktion zeichnen: f(x) eingeben, Graph aufs Blatt" aria-label="Funktion zeichnen">
+          <svg viewBox="0 0 24 24"><path d="M3.5 12h17M12 20.5v-17" stroke-width="1.4" /><path d="M4.5 19c2.5-9 4.5-11 7.5-7s5 2 7.5-8" /></svg>
+        </button>
+        <button id="btn-graph" class="tool-btn aux-btn" title="Graph-Stift: Achsen und Kurven skizzieren, sie werden sauber" aria-label="Graph-Stift" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M3 20.5h11M3 20.5v-11" stroke-width="1.4" /><path d="M4.5 17c1.8-5 3.5-6 5.2-3" /><path d="m14.6 9.4 4.7-4.7a1.6 1.6 0 0 1 2.3 2.3l-4.7 4.7-3.1.8z" /></svg>
+        </button>
         <button id="btn-record" class="tool-btn aux-btn" title="Sprachaufnahme mit Schrift-Sync" aria-label="Sprachaufnahme" aria-pressed="false">
           <svg viewBox="0 0 24 24">
             <rect x="9" y="3" width="6" height="11" rx="3" />
@@ -137,6 +144,10 @@
         </button>
         <!-- Lieblingsstifte (Stern im Stift-Menü), lange drücken entfernt sie -->
         <div id="favorites" class="favorites keep-last" hidden></div>
+        <!-- Werkzeugkasten: alle weiteren Werkzeuge, sortiert (siehe toolbox.js) -->
+        <button id="btn-toolbox" class="tool-btn toolbox-btn keep-last" title="Werkzeugkasten: alle Werkzeuge" aria-label="Werkzeugkasten">
+          <svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.8" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8" /><path d="M16.75 13.8v5.9M13.8 16.75h5.9" /></svg>
+        </button>
       </div>
 
       <div class="actions">

@@ -11,6 +11,8 @@ import { solve, DEFAULT_MATH } from './mathsolve.js';
 import { createTextItem, updateTextBox, PT, SIZES_PT } from './text.js';
 import { PAGE_WIDTH } from './view.js';
 import { toast, confirmBox, esc } from './dialog.js';
+import { looksLikeFunction } from './plot.js';
+import { PLOT_ICON } from './funcpanel.js';
 
 const KEY = 'federleicht.math';
 export const MATH_ICON = '<svg viewBox="0 0 24 24"><path d="M3 13.5h2.2l2.3 5.5 4-14h9.5"/><path d="m13.5 10.5 5 6M18.5 10.5l-5 6"/></svg>';
@@ -118,6 +120,7 @@ export function setupMathHelp(api) {
         <span class="mh-title">${MATH_ICON}<b>Mathe-Hilfe</b></span>
         <button class="head-btn" data-a="frame" title="Andere Aufgabe einrahmen">${ICON.frame}</button>
         <button class="head-btn" data-a="type" title="Aufgabe eintippen">${ICON.keyboard}</button>
+        ${api.plot ? `<button class="head-btn" data-a="plot" title="Funktion zeichnen">${PLOT_ICON}</button>` : ''}
         <button class="head-btn" data-a="close" title="Schließen">${ICON.close}</button>
       </div>
       <div class="mh-scroll">
@@ -151,6 +154,19 @@ export function setupMathHelp(api) {
   function taskHTML(t, i) {
     const r = t.res;
     const chips = t.row && !t.edited ? chipsHTML(t.row.items) : '';
+    // Eine Funktion (f(x) = …, y = …): nicht ausrechnen, sondern zeichnen anbieten
+    if (api.plot && looksLikeFunction(t.text)) {
+      return `
+      <div class="mh-task" data-i="${i}">
+        <div class="mh-formula-row">
+          <div class="mh-formula"><span class="mh-raw">${esc(t.text)}</span></div>
+          <button class="mh-edit${t.editing ? ' on' : ''}" data-a="edit" title="Aufgabe verbessern">${ICON.edit}</button>
+        </div>
+        ${t.editing ? `<input class="mh-input" value="${esc(t.text)}" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="text" />` : ''}
+        <p class="op-note mh-fn-note">Das ist eine Funktion – soll ich sie zeichnen? Dazu siehst du Nullstellen, Hoch- und Tiefpunkte.</p>
+        <div class="mh-actions"><button class="mh-btn primary" data-a="plotTask">${PLOT_ICON}<span>Graph zeichnen</span></button></div>
+      </div>`;
+    }
     const formula = r.error ? `<span class="mh-raw">${esc(t.text) || '…'}</span>` : r.html;
     const can = r.insert && (t.row || api.freeSpot);
     return `
@@ -204,6 +220,8 @@ export function setupMathHelp(api) {
     const t = tasks[i];
     if (a === 'close') return close();
     if (a === 'frame') return api.pickArea?.();
+    if (a === 'plot') return api.plot?.('');
+    if (a === 'plotTask' && t) return api.plot?.(t.text);
     if (a === 'type') {
       tasks.push({ row: null, page: null, text: '', edited: true, editing: true, res: run('') });
       render();

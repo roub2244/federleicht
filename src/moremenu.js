@@ -39,7 +39,7 @@ export function setupMoreMenu(api) {
     const hidden = api.hiddenItems().filter((h) => !listed.has(h.id));
     if (hidden.length) {
       groups.push({
-        title: 'Aus der Leiste',
+        title: 'Weitere',
         rows: hidden.map((h) => ({
           icon: h.icon.startsWith('<svg') ? h.icon : `<span class="mm-text-icon">${h.icon}</span>`,
           label: h.id === 'zoom' ? `Zoom zurücksetzen (${h.element.textContent.trim()})` : h.name,
