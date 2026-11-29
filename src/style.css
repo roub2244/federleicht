@@ -4212,7 +4212,8 @@ body {
 .n-fbadge,
 .dlg-badge,
 .fd-badge,
-.fd-ibadge {
+.fd-ibadge,
+.mk-badge {
   position: relative;
   display: inline-block;
   flex-shrink: 0;
@@ -4225,6 +4226,7 @@ body {
 .dlg-badge { width: 22px; height: 22px; border-radius: 6.5px; }
 .fd-badge { width: 52px; height: 52px; border-radius: 15px; }
 .fd-ibadge { width: 36px; height: 36px; border-radius: 10px; }
+.mk-badge { width: 26px; height: 26px; border-radius: 8px; }
 
 /* Seitenleiste: Ordner-Baum */
 .h-item .h-twist {
@@ -6413,6 +6415,190 @@ textarea.hw-text {
 .dlg-btn.danger-text {
   margin-right: auto;
   color: #e03131;
+}
+
+/* ---------- „Für zuhause“: ! auf Notizen + Liste (homework.js, home.js) ---------- */
+.n-mark {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 8px;
+  justify-content: center;
+  border-radius: 13px;
+  background: #f76707;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 900;
+  box-shadow: 0 2px 8px rgba(247, 103, 7, 0.45);
+}
+.n-mark small {
+  font-size: 12px;
+  font-weight: 750;
+}
+.n-rmark {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: 0 6px -2px 0;
+  border-radius: 50%;
+  background: #f76707;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+}
+.marks-view [data-act='sort'],
+.marks-view [data-act='view'],
+.marks-view .h-pdf,
+.marks-view .h-fab {
+  display: none !important;
+}
+.toc-tab span {
+  white-space: nowrap;
+}
+.mk {
+  max-width: 860px;
+  padding: 4px 32px 120px;
+}
+.mk svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mk button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.mk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mk-note {
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  border-radius: 20px;
+  background: var(--bar);
+}
+.mk-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.mk-head b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 750;
+}
+.mk-head small {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 12px;
+  background: #f76707;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.mk-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 8px;
+  border-radius: 14px;
+}
+.mk-row + .mk-row {
+  margin-top: 2px;
+}
+.mk-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 2px solid color-mix(in srgb, #f76707 70%, transparent);
+  border-radius: 50%;
+  background: none;
+  color: transparent !important;
+}
+.mk-check.on {
+  border-color: #2f9e44;
+  background: #2f9e44;
+  color: #fff !important;
+}
+.mk-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--chip);
+  text-align: left;
+}
+.mk-main b {
+  font-size: 15px;
+  font-weight: 650;
+}
+.mk-main small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.mk-row.done .mk-main b {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.mk-more {
+  display: block;
+  margin: 16px auto 12px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--chip);
+  color: var(--muted) !important;
+  font-weight: 650 !important;
+}
+.mk-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  margin: 60px auto;
+  text-align: center;
+  color: var(--muted);
+}
+.mk-empty b {
+  color: var(--text);
+  font-size: 18px;
+}
+@media (max-width: 640px) {
+  .mk {
+    padding: 4px 14px 120px;
+  }
 }
 
 /* ---------- Tipp-Trainer (typing.js) ---------- */

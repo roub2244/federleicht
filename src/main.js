@@ -43,8 +43,7 @@ import { convertHandwriting } from './convert.js';
 import { setupAudio } from './audio.js';
 import { setupMathHelp, MATH_ICON } from './mathhelp.js';
 import { setupContents, TOC_ICON } from './contents.js';
-import { HW_ICON, setLessonFinder, suggestDue, createHomework, editHomework, dueLabel, drawHomework, hitHomework } from './homework.js';
-import { nextLessonDate, subjectIdFor } from './timetable.js';
+import { HW_ICON, createHomework, editHomework, drawHomework, hitHomework } from './homework.js';
 import { splitLines, recognizeLines } from './convert.js';
 import { plain as plainText } from './searchindex.js';
 
@@ -151,7 +150,7 @@ const app = {
     }
     // Lasso: statt zu zeichnen eine Auswahl-Schlinge ziehen (siehe lasso.js)
     if (tools.tool === 'lasso') return lasso.penDown(point);
-    // Fähnchen einer Hausaufgabe angetippt: abhaken/bearbeiten statt zu zeichnen
+    // Fähnchen einer Markierung „Für zuhause“ angetippt: erledigt/bearbeiten statt zu zeichnen
     if (note?.homework?.length && tools.tool !== 'eraser') {
       const i = doc.indexAt(point[1]);
       const hw = hitHomework(note.homework, doc.pages[i].id, point[0], point[1] - doc.top(i));
@@ -1792,21 +1791,11 @@ moreEntries.push({
       run: () => startMath(),
     },
 });
-// ---------- Inhaltsverzeichnis + Hausaufgaben (siehe contents.js, homework.js, timetable.js) ----------
-setLessonFinder(nextLessonDate); // Abgabe-Vorschlag: nächste Stunde im Fach (aus dem Stundenplan)
+// ---------- Inhaltsverzeichnis + Markierungen „Für zuhause“ (siehe contents.js, homework.js) ----------
 const tocButton = document.getElementById('btn-toc');
 const hwButton = document.getElementById('btn-homework');
 
-// Fach der offenen Notiz = Name ihres Ordners (oder eines Ordners darüber, der wie ein Fach heißt)
-async function noteSubject() {
-  if (!note?.folderId) return null;
-  const folders = await store.getAllFolders();
-  const own = folders.find((f) => f.id === note.folderId);
-  for (let f = own; f; f = folders.find((x) => x.id === f.parentId)) if (subjectIdFor(f.name)) return f.name;
-  return own?.name || null;
-}
-
-// Kapitel/Hausaufgaben geändert -> Notiz speichern, Seite neu malen, Leiste auffrischen
+// Kapitel/Markierungen geändert -> Notiz speichern, Seite neu malen, Leiste auffrischen
 function saveNoteMeta() {
   if (!note) return;
   noteDirty = true;
@@ -1815,7 +1804,7 @@ function saveNoteMeta() {
   contents.refresh();
 }
 
-// Die Fähnchen der Hausaufgaben werden mit den Strichen auf die Seite gemalt
+// Die Fähnchen der Markierungen werden mit den Strichen auf die Seite gemalt
 renderer.decorate = (c, i, px) => {
   if (note?.homework?.length) drawHomework(c, note.homework, doc.pages[i].id, px);
 };
@@ -1848,48 +1837,44 @@ tocButton.addEventListener('click', () => {
 });
 hwButton.addEventListener('click', () => markHomework());
 
-// Hausaufgabe markieren: Rahmen ziehen -> Text lesen -> Abgabe vorschlagen -> eintragen
+// Für zuhause markieren: Rahmen ziehen -> Text lesen (Vorschlag) -> markieren
 async function markHomework() {
   if (!note) return;
   closeAllPopups();
   if (areaPick.active) return areaPick.cancel();
   hwButton.classList.add('on');
   const result = await areaPick.start({
-    title: 'Hausaufgabe markieren',
-    hint: 'Ziehe mit dem Stift einen Rahmen um die Aufgabe (z. B. „S. 54 Nr. 3“)',
+    title: 'Für zuhause markieren',
+    hint: 'Ziehe mit dem Stift einen Rahmen um die Stelle, die du dir zuhause nochmal anschauen willst',
     icon: HW_ICON,
   });
   hwButton.classList.remove('on');
   if (!result || result.action || !result.rect) return;
   const { page, rect, items } = result;
-  const subject = await noteSubject();
-  const suggestion = suggestDue(subject);
-  // Was steht im Rahmen? Textfelder direkt, Handschrift mit der Erkennung lesen
+  // Was steht im Rahmen? Textfelder direkt, Handschrift mit der Erkennung lesen (nur als Vorschlag)
   const parts = items.filter((s) => s.tool === 'text').map((s) => plainText(s).replace(/\s+/g, ' ').trim());
   const ink = items.filter((s) => s.tool === 'pen' && !s.shape);
   if (ink.length) {
-    toast('Lese die Aufgabe …');
     try {
       parts.push(...(await recognizeLines(splitLines(ink))));
     } catch (err) {
-      console.warn('Hausaufgabe lesen', err);
+      console.warn('Markierung lesen', err);
     }
   }
-  const text = parts.filter(Boolean).join(' ').trim();
-  const answer = await editHomework({ text, due: suggestion.due, subject, why: suggestion.why, isNew: true });
+  const text = parts.filter(Boolean).join(' ').trim().slice(0, 300);
+  const answer = await editHomework({ text, isNew: true });
   if (!answer || answer.remove) return;
-  const hw = createHomework({ pageId: page.id, box: [rect.minX, rect.minY, rect.maxX, rect.maxY], text: answer.text, due: answer.due });
-  if (subject) hw.subject = subject;
+  const hw = createHomework({ pageId: page.id, box: [rect.minX, rect.minY, rect.maxX, rect.maxY], text: answer.text });
   note.homework = [...(note.homework || []), hw];
   saveNoteMeta();
-  toast(`Hausaufgabe bis ${dueLabel(hw.due)} eingetragen`);
+  toast('Für zuhause markiert');
 }
 
 async function editHw(hw) {
-  const answer = await editHomework({ text: hw.text, due: hw.due, subject: hw.subject, isNew: false });
+  const answer = await editHomework({ text: hw.text, isNew: false });
   if (!answer || !note) return;
   if (answer.remove) note.homework = note.homework.filter((h) => h !== hw);
-  else Object.assign(hw, { text: answer.text, due: answer.due });
+  else hw.text = answer.text;
   saveNoteMeta();
 }
 
@@ -1899,23 +1884,28 @@ function toggleHomework(hw) {
   saveNoteMeta();
 }
 
-// Fähnchen auf der Seite mit dem Stift antippen: abhaken oder bearbeiten
+// Fähnchen auf der Seite mit dem Stift antippen: erledigt, bearbeiten oder entfernen
 async function tapHomework(hw) {
   const a = await chooseAction({
-    title: hw.text || 'Hausaufgabe',
-    text: hw.done ? 'Schon erledigt' : `Bis ${dueLabel(hw.due, { long: true })}`,
+    title: hw.text || 'Für zuhause',
+    text: hw.done ? 'Schon erledigt' : 'Für zuhause markiert',
     actions: [
+      { id: 'remove', label: 'Entfernen' },
       { id: 'edit', label: 'Bearbeiten' },
       { id: 'done', label: hw.done ? 'Doch nicht erledigt' : 'Erledigt ✓', primary: true },
     ],
   });
   if (a === 'done') toggleHomework(hw);
   else if (a === 'edit') editHw(hw);
+  else if (a === 'remove' && note) {
+    note.homework = note.homework.filter((h) => h !== hw);
+    saveNoteMeta();
+  }
 }
 
 moreEntries.push({
   group: 'Notiz',
-  row: () => note && { tool: 'toc', icon: TOC_ICON, label: 'Inhaltsverzeichnis', hint: 'Überschriften, Kapitel und Hausaufgaben – antippen springt hin', run: () => contents.open('toc') },
+  row: () => note && { tool: 'toc', icon: TOC_ICON, label: 'Inhaltsverzeichnis', hint: 'Überschriften, Kapitel und Markierungen – antippen springt hin', run: () => contents.open('toc') },
 });
 moreEntries.push({
   group: 'Notiz',
@@ -1923,8 +1913,8 @@ moreEntries.push({
     note && {
       tool: 'homework',
       icon: HW_ICON,
-      label: 'Hausaufgabe markieren',
-      hint: 'Rahmen um die Aufgabe ziehen, Abgabe = nächste Stunde im Fach',
+      label: 'Für zuhause markieren',
+      hint: 'Rahmen um eine Stelle ziehen, die du dir zuhause nochmal anschaust',
       run: () => markHomework(),
     },
 });

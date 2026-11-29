@@ -22,6 +22,7 @@ import { drawThumbnail, DEFAULT_TEMPLATE } from './templates.js';
 import { FOLDER_COLORS, badge, folderDialog, parentOf, descendants, pathOf, childrenOf, flatTree, guessIcon } from './folders.js';
 import { setupToday } from './today.js';
 import { setupTyping } from './typing.js';
+import { openMarks, HW_ICON } from './homework.js';
 import { openSettings } from './settings.js';
 import { getPrefs, onPrefsChange } from './theme.js';
 import * as lock from './lock.js';
@@ -68,6 +69,7 @@ const ICON = {
   ink: '<svg viewBox="0 0 24 24"><path d="M3 15c1.4-3.6 2.8-3.6 3.7-1s2.1 2.8 3.5-1 2.4-3.4 3.4-.2 2.2 2.6 3.6-.5"/></svg>',
   text: '<svg viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg>',
   key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16 7l2.5 2.5M14 9l2 2"/></svg>',
+  mark: HW_ICON,
   keys: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 9.5h.01M9 9.5h.01M12 9.5h.01M15 9.5h.01M18 9.5h.01M6 12.5h.01M18 12.5h.01M8.5 15h7"/></svg>',
   today: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h3v3H8z"/></svg>',
   timer: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 3h5"/></svg>',
@@ -230,9 +232,11 @@ export function setupHome(api) {
     if (search.trim() && filter.kind !== 'trash') return renderSearch();
     root.classList.toggle('today-view', filter.kind === 'today');
     root.classList.toggle('typing-view', filter.kind === 'typing');
+    root.classList.toggle('marks-view', filter.kind === 'marks');
     if (filter.kind === 'today') return renderToday();
     today.stopTicker();
     if (filter.kind === 'typing') return renderTyping();
+    if (filter.kind === 'marks') return renderMarks();
     typing?.leave();
     const list = visibleNotes();
     const inFolder = filter.kind === 'folder';
@@ -287,6 +291,67 @@ export function setupHome(api) {
     empty.hidden = true;
   }
 
+  // Alle Stellen, die in Notizen „für zuhause“ markiert sind – nach Notiz, neueste Notiz zuerst
+  let showDoneMarks = false;
+  function renderMarks() {
+    root.querySelector('.h-title').textContent = 'Für zuhause';
+    root.querySelector('.h-title-badge').innerHTML = '';
+    root.querySelector('.h-crumbs').innerHTML = '';
+    root.querySelector('[data-act="empty-trash"]').hidden = true;
+    root.classList.toggle('drawer-open', drawerOpen);
+    const list = live().filter((n) => !hiddenNote(n) && n.homework?.length);
+    const open = list.filter((n) => openMarks(n)).sort((a, b) => b.updated - a.updated);
+    const total = open.reduce((a, n) => a + openMarks(n), 0);
+    root.querySelector('.h-count').textContent = total ? `${total} offen` : '';
+    const row = (n, m) => `<div class="mk-row${m.done ? ' done' : ''}">
+        <button class="mk-check${m.done ? ' on' : ''}" data-mk-toggle="${m.id}" data-note="${n.id}" aria-label="${m.done ? 'Wieder offen' : 'Erledigt'}"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
+        <button class="mk-main" data-mk-open="${m.id}" data-note="${n.id}">
+          <b>${esc(m.text || 'Markierte Stelle')}</b>
+          <small>Seite ${Math.max(0, (n.pageIds || []).indexOf(m.pageId)) + 1} · ${esc(formatDate(m.created))}</small>
+        </button>
+      </div>`;
+    const group = (n, marks) => `<section class="mk-note">
+        <button class="mk-head" data-mk-note="${n.id}">${badge(folderOf(n.folderId) || { color: '#868e96' }, 'mk-badge')}<b>${esc(n.title || 'Ohne Titel')}</b><small>${marks.length}</small></button>
+        ${marks.map((m) => row(n, m)).join('')}
+      </section>`;
+    let html = open.length
+      ? `<div class="mk-list">${open.map((n) => group(n, n.homework.filter((m) => !m.done))).join('')}</div>`
+      : `<div class="mk-empty"><div class="h-empty-icon">${ICON.mark}</div><b>Alles angeschaut 🎉</b><span>In einer Notiz über das !-Symbol (oder ⋮ → „Für zuhause markieren“) einen Rahmen um eine Stelle ziehen – sie landet dann hier.</span></div>`;
+    const done = list.flatMap((n) => n.homework.filter((m) => m.done).map((m) => [n, m])).sort((a, b) => (b[1].doneAt || 0) - (a[1].doneAt || 0)).slice(0, 20);
+    if (done.length) {
+      html += `<button class="mk-more" data-mk-done>${showDoneMarks ? 'Erledigte ausblenden' : `${done.length} erledigt ansehen`}</button>`;
+      if (showDoneMarks) html += `<div class="mk-list">${done.map(([n, m]) => `<section class="mk-note">${row(n, m)}</section>`).join('')}</div>`;
+    }
+    grid.innerHTML = `<div class="mk">${html}</div>`;
+    empty.hidden = true;
+  }
+
+  async function marksClick(t) {
+    if (t.closest('[data-mk-done]')) {
+      showDoneMarks = !showDoneMarks;
+      return render();
+    }
+    const tg = t.closest('[data-mk-toggle]');
+    if (tg) {
+      const n = notes.find((x) => x.id === tg.dataset.note);
+      const m = n?.homework?.find((x) => x.id === tg.dataset.mkToggle);
+      if (!m) return;
+      m.done = !m.done;
+      m.doneAt = m.done ? Date.now() : undefined;
+      await store.putNote(n);
+      return render();
+    }
+    const op = t.closest('[data-mk-open]');
+    if (op) {
+      const n = notes.find((x) => x.id === op.dataset.note);
+      const m = n?.homework?.find((x) => x.id === op.dataset.mkOpen);
+      if (n && m) api.openNote(n.id, { pageIndex: Math.max(0, (n.pageIds || []).indexOf(m.pageId)), box: m.box });
+      return;
+    }
+    const nh = t.closest('[data-mk-note]');
+    if (nh) api.openNote(nh.dataset.mkNote);
+  }
+
   function renderToday() {
     root.querySelector('.h-title').textContent = 'Heute';
     root.querySelector('.h-title-badge').innerHTML = '';
@@ -328,7 +393,7 @@ export function setupHome(api) {
     const when = filter.kind === 'trash' ? `Gelöscht ${formatDate(n.deletedAt)}` : formatDate(sort === 'created' ? n.created : n.updated);
     const locked = lockedNote(n);
     return `<div class="n-card${locked ? ' locked' : ''}${hiddenNote(n) ? ' sealed' : ''}" data-id="${n.id}">
-      <div class="n-thumb"><canvas></canvas>${pages > 1 ? `<span class="n-pages">${pages}</span>` : ''}${n.favorite ? `<span class="n-star">${ICON.star}</span>` : ''}${locked ? `<span class="n-lock">${ICON.lock}</span>` : ''}</div>
+      <div class="n-thumb"><canvas></canvas>${pages > 1 ? `<span class="n-pages">${pages}</span>` : ''}${n.favorite ? `<span class="n-star">${ICON.star}</span>` : ''}${locked ? `<span class="n-lock">${ICON.lock}</span>` : ''}${markBadge(n)}</div>
       <div class="n-info">
         <div class="n-title">${esc(n.title || 'Ohne Titel')}</div>
         <div class="n-meta"><span>${esc(when)}</span></div>
@@ -338,13 +403,20 @@ export function setupHome(api) {
     </div>`;
   }
 
+  // "!" auf dem Vorschaubild: In der Notiz ist etwas für zuhause markiert (siehe homework.js)
+  function markBadge(n) {
+    const k = openMarks(n);
+    if (!k || hiddenNote(n) || filter.kind === 'trash') return '';
+    return `<span class="n-mark" title="${k} ${k === 1 ? 'Stelle' : 'Stellen'} für zuhause markiert">!${k > 1 ? `<small>${k}</small>` : ''}</span>`;
+  }
+
   // Listen-Ansicht: kleine Vorschau, Titel, Ordner, erstellt/geändert, Seiten
   function noteRow(n) {
     const pages = n.pageCount || n.pageIds?.length || 1;
     return `<div class="n-card n-row${hiddenNote(n) ? ' sealed' : ''}" data-id="${n.id}">
       <div class="n-thumb"><canvas></canvas></div>
       <div class="n-rinfo">
-        <div class="n-title">${lockedNote(n) ? `<span class="n-rlock">${ICON.lock}</span>` : ''}${n.favorite ? `<span class="n-rstar">${ICON.star}</span>` : ''}${esc(n.title || 'Ohne Titel')}</div>
+        <div class="n-title">${lockedNote(n) ? `<span class="n-rlock">${ICON.lock}</span>` : ''}${n.favorite ? `<span class="n-rstar">${ICON.star}</span>` : ''}${openMarks(n) && !hiddenNote(n) ? '<span class="n-rmark" title="Für zuhause markiert">!</span>' : ''}${esc(n.title || 'Ohne Titel')}</div>
         <div class="n-rmeta">${folderChip(n)}<span>${pages} ${pages === 1 ? 'Seite' : 'Seiten'}</span></div>
       </div>
       <div class="n-dates">
@@ -388,6 +460,7 @@ export function setupHome(api) {
       ${item('today', '', ICON.today, 'Heute', '')}
       ${item('all', '', ICON.notes, 'Alle Notizen', live().length)}
       ${item('fav', '', ICON.star, 'Favoriten', count((n) => n.favorite))}
+      ${item('marks', '', ICON.mark, 'Für zuhause', live().filter((n) => !hiddenNote(n)).reduce((a, n) => a + openMarks(n), 0))}
       ${item('typing', '', ICON.keys, 'Tippen üben', '')}
       <div class="h-sect"><span>Ordner</span><button class="h-sect-add" data-act="new-folder" aria-label="Neuer Ordner" title="Neuer Ordner">${ICON.plus}</button></div>
       ${tree(null, 0)}
@@ -504,6 +577,7 @@ export function setupHome(api) {
       return render();
     }
 
+    if (filter.kind === 'marks' && t.closest('.mk')) return marksClick(t);
     const card = t.closest('.n-card');
     if (card) {
       if (t.closest('[data-more]')) return openNoteMenu(card.dataset.id, t.closest('[data-more]'));
