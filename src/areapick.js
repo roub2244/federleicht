@@ -8,6 +8,7 @@
 //   result: { page, index, rect: {minX, minY, maxX, maxY} (Seiten-Koordinaten), items }
 //           oder { action: 'id' } (ein Knopf in der Leiste, z. B. "Ganze Seite")
 //           oder null (abgebrochen)
+//   Mit { tap: true } genügt Antippen: result = { page, index, point: [x, y] } (Seiten-Koordinaten)
 
 const CLOSE = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const MIN_SIZE = 14; // kleiner (Bildschirm-Pixel) zählt als Antippen, nicht als Rahmen
@@ -15,7 +16,7 @@ const MIN_SIZE = 14; // kleiner (Bildschirm-Pixel) zählt als Antippen, nicht al
 export function setupAreaPick({ stage, view, doc, onChange }) {
   let session = null; // { resolve, bar, rect, start, end, index }
 
-  function start({ title, hint, icon = '', actions = [] }) {
+  function start({ title, hint, icon = '', actions = [], tap = false }) {
     cancel();
     return new Promise((resolve) => {
       const bar = document.createElement('div');
@@ -36,7 +37,7 @@ export function setupAreaPick({ stage, view, doc, onChange }) {
         if (a === 'cancel') return finish(null);
         finish({ action: a });
       });
-      session = { resolve, bar, rect, start: null, end: null, index: -1 };
+      session = { resolve, bar, rect, start: null, end: null, index: -1, tap };
       onChange?.(true);
     });
   }
@@ -66,7 +67,7 @@ export function setupAreaPick({ stage, view, doc, onChange }) {
   }
 
   function move(point) {
-    if (!session?.start) return;
+    if (!session?.start || session.tap) return;
     session.end = point;
     draw();
   }
@@ -77,6 +78,10 @@ export function setupAreaPick({ stage, view, doc, onChange }) {
     session.start = null;
     const [ax, ay] = view.toScreen(start[0], start[1]);
     const [bx, by] = view.toScreen(end[0], end[1]);
+    if (session.tap) {
+      session.rect.hidden = true;
+      return finish({ page: doc.pages[index], index, point: [start[0], start[1] - doc.top(index)] });
+    }
     if (Math.abs(ax - bx) < MIN_SIZE || Math.abs(ay - by) < MIN_SIZE) {
       session.rect.hidden = true;
       return;
@@ -96,7 +101,7 @@ export function setupAreaPick({ stage, view, doc, onChange }) {
   function draw() {
     if (!session) return;
     const { start, end, rect } = session;
-    if (!start || !end) {
+    if (!start || !end || session.tap) {
       rect.hidden = true;
       return;
     }

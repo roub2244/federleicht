@@ -316,7 +316,7 @@ export function setupHome(api) {
       </section>`;
     let html = open.length
       ? `<div class="mk-list">${open.map((n) => group(n, n.homework.filter((m) => !m.done))).join('')}</div>`
-      : `<div class="mk-empty"><div class="h-empty-icon">${ICON.mark}</div><b>Alles angeschaut 🎉</b><span>In einer Notiz über das !-Symbol (oder ⋮ → „Für zuhause markieren“) einen Rahmen um eine Stelle ziehen – sie landet dann hier.</span></div>`;
+      : `<div class="mk-empty"><div class="h-empty-icon">${ICON.mark}</div><b>Alles angeschaut 🎉</b><span>In einer Notiz auf das !-Symbol drücken (oder ⋮ → „Für zuhause markieren“), auf die Stelle tippen und einen Namen geben – sie landet dann hier.</span></div>`;
     const done = list.flatMap((n) => n.homework.filter((m) => m.done).map((m) => [n, m])).sort((a, b) => (b[1].doneAt || 0) - (a[1].doneAt || 0)).slice(0, 20);
     if (done.length) {
       html += `<button class="mk-more" data-mk-done>${showDoneMarks ? 'Erledigte ausblenden' : `${done.length} erledigt ansehen`}</button>`;

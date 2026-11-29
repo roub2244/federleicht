@@ -43,9 +43,7 @@ import { convertHandwriting } from './convert.js';
 import { setupAudio } from './audio.js';
 import { setupMathHelp, MATH_ICON } from './mathhelp.js';
 import { setupContents, TOC_ICON } from './contents.js';
-import { HW_ICON, createHomework, editHomework, drawHomework, hitHomework } from './homework.js';
-import { splitLines, recognizeLines } from './convert.js';
-import { plain as plainText } from './searchindex.js';
+import { HW_ICON, createHomework, editHomework, drawHomework, hitHomework, withBox } from './homework.js';
 
 // ---------- Einstellungen ----------
 // Farbe, Dicke, Stiftart usw. kommen aus der Werkzeugleiste (siehe tools.js)
@@ -150,7 +148,7 @@ const app = {
     }
     // Lasso: statt zu zeichnen eine Auswahl-Schlinge ziehen (siehe lasso.js)
     if (tools.tool === 'lasso') return lasso.penDown(point);
-    // Fähnchen einer Markierung „Für zuhause“ angetippt: erledigt/bearbeiten statt zu zeichnen
+    // „!“ einer Markierung „Für zuhause“ angetippt: erledigt/umbenennen statt zu zeichnen
     if (note?.homework?.length && tools.tool !== 'eraser') {
       const i = doc.indexAt(point[1]);
       const hw = hitHomework(note.homework, doc.pages[i].id, point[0], point[1] - doc.top(i));
@@ -1837,7 +1835,7 @@ tocButton.addEventListener('click', () => {
 });
 hwButton.addEventListener('click', () => markHomework());
 
-// Für zuhause markieren: Rahmen ziehen -> Text lesen (Vorschlag) -> markieren
+// Für zuhause markieren: mit dem Stift auf die Stelle tippen -> Namen geben -> „!“ steht dort
 async function markHomework() {
   if (!note) return;
   closeAllPopups();
@@ -1845,36 +1843,29 @@ async function markHomework() {
   hwButton.classList.add('on');
   const result = await areaPick.start({
     title: 'Für zuhause markieren',
-    hint: 'Ziehe mit dem Stift einen Rahmen um die Stelle, die du dir zuhause nochmal anschauen willst',
+    hint: 'Tippe mit dem Stift auf die Stelle, wo das ! hin soll',
     icon: HW_ICON,
+    tap: true,
   });
   hwButton.classList.remove('on');
-  if (!result || result.action || !result.rect) return;
-  const { page, rect, items } = result;
-  // Was steht im Rahmen? Textfelder direkt, Handschrift mit der Erkennung lesen (nur als Vorschlag)
-  const parts = items.filter((s) => s.tool === 'text').map((s) => plainText(s).replace(/\s+/g, ' ').trim());
-  const ink = items.filter((s) => s.tool === 'pen' && !s.shape);
-  if (ink.length) {
-    try {
-      parts.push(...(await recognizeLines(splitLines(ink))));
-    } catch (err) {
-      console.warn('Markierung lesen', err);
-    }
-  }
-  const text = parts.filter(Boolean).join(' ').trim().slice(0, 300);
-  const answer = await editHomework({ text, isNew: true });
-  if (!answer || answer.remove) return;
-  const hw = createHomework({ pageId: page.id, box: [rect.minX, rect.minY, rect.maxX, rect.maxY], text: answer.text });
+  if (!result?.point) return;
+  const { page, point } = result;
+  const answer = await editHomework({ text: '', isNew: true });
+  if (!answer || answer.remove || !note) return;
+  const hw = createHomework({ pageId: page.id, at: point, text: answer.text });
   note.homework = [...(note.homework || []), hw];
   saveNoteMeta();
-  toast('Für zuhause markiert');
+  toast(answer.text ? `„${answer.text}“ für zuhause markiert` : 'Für zuhause markiert');
 }
 
 async function editHw(hw) {
   const answer = await editHomework({ text: hw.text, isNew: false });
   if (!answer || !note) return;
   if (answer.remove) note.homework = note.homework.filter((h) => h !== hw);
-  else hw.text = answer.text;
+  else {
+    hw.text = answer.text;
+    withBox(hw);
+  }
   saveNoteMeta();
 }
 
@@ -1884,14 +1875,14 @@ function toggleHomework(hw) {
   saveNoteMeta();
 }
 
-// Fähnchen auf der Seite mit dem Stift antippen: erledigt, bearbeiten oder entfernen
+// „!“ auf der Seite mit dem Stift antippen: erledigt, umbenennen oder entfernen
 async function tapHomework(hw) {
   const a = await chooseAction({
     title: hw.text || 'Für zuhause',
     text: hw.done ? 'Schon erledigt' : 'Für zuhause markiert',
     actions: [
       { id: 'remove', label: 'Entfernen' },
-      { id: 'edit', label: 'Bearbeiten' },
+      { id: 'edit', label: 'Umbenennen' },
       { id: 'done', label: hw.done ? 'Doch nicht erledigt' : 'Erledigt ✓', primary: true },
     ],
   });
@@ -1914,7 +1905,7 @@ moreEntries.push({
       tool: 'homework',
       icon: HW_ICON,
       label: 'Für zuhause markieren',
-      hint: 'Rahmen um eine Stelle ziehen, die du dir zuhause nochmal anschaust',
+      hint: 'Ein ! mit Namen an eine Stelle setzen, die du dir zuhause nochmal anschaust',
       run: () => markHomework(),
     },
 });

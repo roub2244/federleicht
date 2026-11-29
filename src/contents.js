@@ -7,7 +7,7 @@
 //                 gilt als Überschrift. Dazu kommen eigene Kapitel ("+ Kapitel hier") und die
 //                 Markierungen. Antippen = hinscrollen. Die Seite, auf der du gerade bist, ist markiert.
 //   Für zuhause   Die markierten Stellen dieser Notiz: abhaken, bearbeiten, hinspringen,
-//                 neue markieren (Rahmen um die Stelle ziehen, siehe homework.js).
+//                 neue markieren (auf die Stelle tippen + Namen geben, siehe homework.js).
 //
 // Die Handschrift liest die App dafür mit der Texterkennung (offline). Schon gelesene Seiten
 // (für die Suche, siehe searchindex.js) werden wiederverwendet – nur Geändertes wird neu gelesen.
@@ -100,7 +100,7 @@ export function setupContents(api) {
     const scroll = body.scrollTop;
     if (tab === 'hw') {
       body.innerHTML = homeworkHTML(note);
-      foot.innerHTML = `<button class="toc-btn primary" data-act="mark-hw">${ICON.frame}<span>Stelle markieren</span></button>`;
+      foot.innerHTML = `<button class="toc-btn primary" data-act="mark-hw">${HW_ICON}<span>Stelle markieren</span></button>`;
     } else {
       body.innerHTML = contentsHTML(note);
       foot.innerHTML = `<button class="toc-btn" data-act="chapter">${ICON.mark}<span>Kapitel hier einfügen</span></button>`;
@@ -181,7 +181,7 @@ export function setupContents(api) {
     const list = [...(note?.homework || [])].sort((a, b) => Number(a.done) - Number(b.done) || pageIndex(a) - pageIndex(b) || a.box[1] - b.box[1]);
     if (!list.length) {
       return `<div class="toc-empty">${HW_ICON}<p>Noch nichts für zuhause markiert.</p>
-        <p class="toc-tip">Tippe unten auf „Stelle markieren“ und zieh mit dem Stift einen Rahmen um das, was du dir zuhause nochmal anschauen willst.</p></div>`;
+        <p class="toc-tip">Tippe unten auf „Stelle markieren“, dann mit dem Stift auf die Stelle, und gib ihr einen Namen. Dort steht dann ein oranges !.</p></div>`;
     }
     return list
       .map(
@@ -191,7 +191,7 @@ export function setupContents(api) {
             <span class="hw-t">${esc(hw.text || 'Markierte Stelle')}</span>
             <small class="toc-due${hw.done ? ' done' : ''}">${hw.done ? 'erledigt · ' : ''}Seite ${pageIndex(hw) + 1}</small>
           </button>
-          <button class="hw-edit" data-hw-edit="${hw.id}" aria-label="Bearbeiten">${ICON.edit}</button>
+          <button class="hw-edit" data-hw-edit="${hw.id}" aria-label="Umbenennen">${ICON.edit}</button>
         </div>`
       )
       .join('');

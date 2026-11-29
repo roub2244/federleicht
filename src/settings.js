@@ -53,7 +53,7 @@ export function openSettings({ onChange } = {}) {
             )
             .join('')}
         </div>
-        ${P.theme === 'light' && matchMedia('(prefers-color-scheme: dark)').matches ? `<p class="st-note">Bleibt es trotzdem dunkel? Dann dunkelt Samsung Internet die Seite selbst ab: In Samsung Internet unter <b>Einstellungen → Erscheinungsbild → Dunkelmodus</b> „Webseiten“ ausschalten. Federleicht hat ja einen eigenen, schöneren Dunkelmodus.</p>` : ''}
+        ${P.theme === 'light' && matchMedia('(prefers-color-scheme: dark)').matches ? `<p class="st-note">Bleibt es trotzdem dunkel? Dann dunkelt der Browser, mit dem die App installiert ist, die Seite selbst ab. Schau dort in den Einstellungen unter <b>Design</b> bzw. <b>Erscheinungsbild → Dunkelmodus</b>, ob „Webseiten dunkel“ an ist.</p>` : ''}
         <div class="st-row"><span><b>Akzentfarbe</b><small>Knöpfe, Markierungen, Jetzt-Karte</small></span>
           <div class="st-accents">${Object.entries(ACCENTS)
             .map(([k, a]) => `<button class="st-accent${P.accent === k ? ' on' : ''}" data-st="accent" data-v="${k}" aria-label="${a.name}" title="${a.name}">${paint(isDark() ? a.dark : a.light)}</button>`)

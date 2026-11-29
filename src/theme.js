@@ -84,7 +84,8 @@ export function applyTheme() {
   else root.dataset.theme = prefs.theme;
   // Dem Browser sagen, welche Farben die Seite hat (Formularfelder, Scrollbalken)
   const meta = document.querySelector('meta[name="color-scheme"]');
-  if (meta) meta.content = prefs.theme === 'auto' ? 'light dark' : prefs.theme === 'dark' ? 'dark' : 'only light';
+  // Auch bei "Hell" 'light dark': sonst dunkelt Samsung Internet die helle Seite selbst ab (siehe style.css)
+  if (meta) meta.content = prefs.theme === 'dark' ? 'dark' : 'light dark';
   const a = ACCENTS[prefs.accent] || ACCENTS.blue;
   const dark = isDark();
   if (prefs.accent === 'blue') {

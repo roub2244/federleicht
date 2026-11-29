@@ -57,12 +57,13 @@
   --chip: rgba(255, 255, 255, 0.06);
   --menu-shadow: 0 12px 28px rgba(0, 0, 0, 0.35), 0 30px 60px rgba(0, 0, 0, 0.3);
 }
-/* Einstellung "Hell": "only light" verbietet Samsung Internet/Chrome, die Seite selbst abzudunkeln
-   (nur "light" reicht nicht – dann bleibt im Dunkelmodus des Tablets alles schwarz) */
+/* Einstellung "Hell": absichtlich "light dark" (nicht "light"/"only light")!
+   Samsung Internet (auch die installierte App) dunkelt eine Seite nur dann NICHT selbst ab, wenn sie
+   sagt, dass sie Dunkel kann. Federleicht kann das ja – in "Hell" zeigt es eben bewusst die hellen Farben.
+   Eingebaute Teile (Scrollbalken, Eingabefelder …) haben überall eigene Farben, sehen also trotzdem hell aus. */
 :root[data-theme='light'] {
-  color-scheme: only light;
+  color-scheme: light dark;
 }
-
 * {
   box-sizing: border-box;
 }
@@ -8390,4 +8391,23 @@ html.in-pane.pane-R.drop-edge body::after {
 .topbar .icon-btn.on {
   color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* Fenster „Für zuhause markieren“: kleines oranges ! vor dem Titel */
+.hw-dlg-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hw-dlg-pin {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #f76707;
+  color: #fff;
+  font-weight: 800;
+  font-size: 16px;
 }
