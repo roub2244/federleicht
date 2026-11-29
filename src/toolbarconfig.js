@@ -51,7 +51,7 @@ export const SECTIONS = [
       { id: 'claude', name: 'Claude fragen', sel: '#btn-claude' },
       { id: 'insert', name: 'Einfügen (Bild, Foto, PDF)', sel: '#btn-insert' },
       { id: 'share', name: 'Teilen und Exportieren', sel: '#btn-share' },
-      { id: 'homework', name: 'Hausaufgabe markieren', sel: '#btn-homework' },
+      { id: 'homework', name: 'Für zuhause markieren', sel: '#btn-homework' },
       { id: 'toc', name: 'Inhaltsverzeichnis', sel: '#btn-toc' },
       { id: 'split', name: 'Zwei Notizen nebeneinander', sel: '#btn-split' },
       { id: 'addpage', name: 'Seite hinzufügen', sel: '#btn-add-page', off: true },

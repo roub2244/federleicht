@@ -1,13 +1,13 @@
-// contents.js – Inhaltsverzeichnis als Seitenleiste (links) + Hausaufgaben der Notiz
+// contents.js – Inhaltsverzeichnis als Seitenleiste (links) + Markierungen „Für zuhause“
 //
 // Knopf "Inhalt" in der Leiste (oder im ⋮-Menü) öffnet links eine Leiste mit zwei Reitern:
 //
 //   Inhalt        Alle Seiten der Notiz mit ihren Überschriften. Die findet die App selbst:
 //                 Was du größer schreibst als den Rest (z. B. "Photosynthese" über dem Hefteintrag),
 //                 gilt als Überschrift. Dazu kommen eigene Kapitel ("+ Kapitel hier") und die
-//                 Hausaufgaben. Antippen = hinscrollen. Die Seite, auf der du gerade bist, ist markiert.
-//   Hausaufgaben  Die Hausaufgaben dieser Notiz: abhaken, Datum ändern, hinspringen,
-//                 neue markieren (Rahmen um die Aufgabe ziehen, siehe homework.js).
+//                 Markierungen. Antippen = hinscrollen. Die Seite, auf der du gerade bist, ist markiert.
+//   Für zuhause   Die markierten Stellen dieser Notiz: abhaken, bearbeiten, hinspringen,
+//                 neue markieren (auf die Stelle tippen + Namen geben, siehe homework.js).
 //
 // Die Handschrift liest die App dafür mit der Texterkennung (offline). Schon gelesene Seiten
 // (für die Suche, siehe searchindex.js) werden wiederverwendet – nur Geändertes wird neu gelesen.
@@ -15,7 +15,7 @@
 // Eigene Kapitel stehen in der Notiz: note.chapters = [{ id, pageId, y, title }]
 
 import { readPage, pageSignature, plain } from './searchindex.js';
-import { HW_ICON, dueLabel, daysUntil } from './homework.js';
+import { HW_ICON } from './homework.js';
 import { askText, chooseAction, esc } from './dialog.js';
 import { uid } from './store.js';
 
@@ -75,7 +75,7 @@ export function setupContents(api) {
       <div class="toc-head">
         <div class="toc-tabs" role="tablist">
           <button class="toc-tab" data-tab="toc">${TOC_ICON}<span>Inhalt</span></button>
-          <button class="toc-tab" data-tab="hw">${HW_ICON}<span>Hausaufgaben</span><b class="toc-count"></b></button>
+          <button class="toc-tab" data-tab="hw">${HW_ICON}<span>Für zuhause</span><b class="toc-count"></b></button>
         </div>
         <button class="toc-close" data-act="close" aria-label="Schließen">${ICON.close}</button>
       </div>
@@ -100,7 +100,7 @@ export function setupContents(api) {
     const scroll = body.scrollTop;
     if (tab === 'hw') {
       body.innerHTML = homeworkHTML(note);
-      foot.innerHTML = `<button class="toc-btn primary" data-act="mark-hw">${ICON.frame}<span>Hausaufgabe markieren</span></button>`;
+      foot.innerHTML = `<button class="toc-btn primary" data-act="mark-hw">${HW_ICON}<span>Stelle markieren</span></button>`;
     } else {
       body.innerHTML = contentsHTML(note);
       foot.innerHTML = `<button class="toc-btn" data-act="chapter">${ICON.mark}<span>Kapitel hier einfügen</span></button>`;
@@ -129,7 +129,7 @@ export function setupContents(api) {
       }
     }
     for (const c of note?.chapters || []) if (c.pageId === page.id) out.push({ kind: 'c', y: c.y, title: c.title, id: c.id });
-    for (const hw of note?.homework || []) if (hw.pageId === page.id) out.push({ kind: 'hw', y: hw.box[1], title: hw.text || 'Hausaufgabe', hw });
+    for (const hw of note?.homework || []) if (hw.pageId === page.id) out.push({ kind: 'hw', y: hw.box[1], title: hw.text || 'Für zuhause', hw });
     return out.sort((a, b) => a.y - b.y);
   }
 
@@ -159,7 +159,7 @@ export function setupContents(api) {
           (e) => `<button class="toc-row toc-${e.kind}" data-page="${i}" data-y="${Math.round(e.y)}"${e.id ? ` data-chapter="${e.id}"` : ''}${e.hw ? ` data-hw="${e.hw.id}"` : ''}>
               <span class="toc-ic">${e.kind === 'hw' ? HW_ICON : e.kind === 'c' ? ICON.mark : ''}</span>
               <span class="toc-t">${esc(short(e.title))}</span>
-              ${e.hw ? `<small class="toc-due${dueClass(e.hw)}">${e.hw.done ? 'erledigt' : esc(dueLabel(e.hw.due))}</small>` : ''}
+              ${e.hw ? `<small class="toc-due${e.hw.done ? ' done' : ' soon'}">${e.hw.done ? 'erledigt' : 'zuhause'}</small>` : ''}
               ${e.id ? `<span class="toc-more" data-chapter-more="${e.id}" role="button" aria-label="Kapitel bearbeiten">${ICON.more}</span>` : ''}
             </button>`
         )
@@ -177,27 +177,26 @@ export function setupContents(api) {
   }
 
   function homeworkHTML(note) {
-    const list = [...(note?.homework || [])].sort((a, b) => Number(a.done) - Number(b.done) || (a.due || '').localeCompare(b.due || ''));
-    if (!list.length) {
-      return `<div class="toc-empty">${HW_ICON}<p>Noch keine Hausaufgaben in dieser Notiz.</p>
-        <p class="toc-tip">Tippe unten auf „Hausaufgabe markieren“ und zieh mit dem Stift einen Rahmen um die Aufgabe. Die App liest sie und trägt sie bis zur nächsten Stunde ein.</p></div>`;
-    }
     const pageIndex = (hw) => api.doc.pages.findIndex((p) => p.id === hw.pageId);
+    const list = [...(note?.homework || [])].sort((a, b) => Number(a.done) - Number(b.done) || pageIndex(a) - pageIndex(b) || a.box[1] - b.box[1]);
+    if (!list.length) {
+      return `<div class="toc-empty">${HW_ICON}<p>Noch nichts für zuhause markiert.</p>
+        <p class="toc-tip">Tippe unten auf „Stelle markieren“, dann mit dem Stift auf die Stelle, und gib ihr einen Namen. Dort steht dann ein oranges !.</p></div>`;
+    }
     return list
       .map(
         (hw) => `<div class="hw-row${hw.done ? ' done' : ''}">
           <button class="hw-check${hw.done ? ' on' : ''}" data-hw-toggle="${hw.id}" aria-label="Erledigt">${ICON.check}</button>
           <button class="hw-main" data-hw="${hw.id}" data-page="${pageIndex(hw)}" data-y="${Math.round(hw.box[1])}">
-            <span class="hw-t">${esc(hw.text || 'Hausaufgabe')}</span>
-            <small class="toc-due${dueClass(hw)}">${hw.done ? 'erledigt' : 'bis ' + esc(dueLabel(hw.due, { long: true }))} · Seite ${pageIndex(hw) + 1}</small>
+            <span class="hw-t">${esc(hw.text || 'Markierte Stelle')}</span>
+            <small class="toc-due${hw.done ? ' done' : ''}">${hw.done ? 'erledigt · ' : ''}Seite ${pageIndex(hw) + 1}</small>
           </button>
-          <button class="hw-edit" data-hw-edit="${hw.id}" aria-label="Bearbeiten">${ICON.edit}</button>
+          <button class="hw-edit" data-hw-edit="${hw.id}" aria-label="Umbenennen">${ICON.edit}</button>
         </div>`
       )
       .join('');
   }
 
-  const dueClass = (hw) => (hw.done ? ' done' : daysUntil(hw.due) < 0 ? ' late' : daysUntil(hw.due) <= 1 ? ' soon' : '');
   const short = (t) => (t.length > 70 ? t.slice(0, 68) + '…' : t);
   const hasInk = (page) => page.strokes.some((s) => s.tool === 'pen' && !s.shape);
 
