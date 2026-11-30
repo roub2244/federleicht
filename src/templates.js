@@ -325,3 +325,20 @@ export function paperLines(tpl) {
   if (kind === 'mm') return { kind: 'grid', y0: 12 * MM, step: 5 * MM, y1: 12 * MM + 270 * MM };
   return null;
 }
+
+// Kästchen des Papiers (für „Funktion zeichnen“: Achsen und Einheiten liegen genau auf den Linien).
+// { ox, oy, step } = erste senkrechte/waagerechte Linie und Abstand (Seiten-Einheiten), oder null.
+export function paperGrid(tpl) {
+  const kind = tpl?.kind;
+  const sp = SPACING[kind];
+  if (kind === 'grid' || kind === 'dots') {
+    const step = (sp[tpl.spacing] ?? sp.M) * MM;
+    return { ox: (PAGE_WIDTH % step) / 2, oy: (PAGE_HEIGHT % step) / 2, step };
+  }
+  if (kind === 'math') {
+    const step = (sp[tpl.spacing] ?? sp.M) * MM;
+    return { ox: 12 * MM, oy: 14 * MM, step };
+  }
+  if (kind === 'mm') return { ox: 12 * MM, oy: 12 * MM, step: 5 * MM };
+  return null;
+}

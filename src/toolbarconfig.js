@@ -14,8 +14,10 @@
 
 import { toast } from './dialog.js';
 
-const KEY = 'federleicht.toolbar.v2';
-const OLD_KEY = 'federleicht.toolbar.v1';
+// v3 (29.11.): aufgeräumte Leiste mit Werkzeugkasten – alle starten einmal mit den neuen Standards
+const KEY = 'federleicht.toolbar.v3';
+const RECENT_KEY = 'federleicht.toolbar.recent';
+const MAX_RECENT = 2;
 
 // Alle Knöpfe, die man anpassen kann. "sel" findet den Knopf im HTML (index.html).
 // group: Knöpfe derselben Gruppe stehen ohne Trennstrich nebeneinander.
@@ -32,13 +34,15 @@ export const SECTIONS = [
       { id: 'eraser', name: 'Radierer', sel: '[data-tool="eraser"]', group: 'draw' },
       { id: 'lasso', name: 'Lasso', sel: '[data-tool="lasso"]', group: 'edit' },
       { id: 'shape', name: 'Formen', sel: '[data-tool="shape"]', group: 'edit' },
-      { id: 'fill', name: 'Füllen', sel: '[data-tool="fill"]', group: 'edit' },
+      { id: 'fill', name: 'Füllen', sel: '[data-tool="fill"]', group: 'edit', off: true },
       { id: 'text', name: 'Text', sel: '[data-tool="text"]', group: 'edit' },
-      { id: 'ruler', name: 'Lineal und Geodreieck', sel: '#btn-ruler', group: 'show' },
-      { id: 'laser', name: 'Laserpointer', sel: '[data-tool="laser"]', group: 'show' },
-      { id: 'assist', name: 'Handschrifthilfe', sel: '#btn-assist', group: 'help' },
-      { id: 'convert', name: 'Handschrift zu Text', sel: '#btn-convert', group: 'help' },
+      { id: 'ruler', name: 'Lineal und Geodreieck', sel: '#btn-ruler', group: 'show', off: true },
+      { id: 'laser', name: 'Laserpointer', sel: '[data-tool="laser"]', group: 'show', off: true },
+      { id: 'assist', name: 'Handschrifthilfe', sel: '#btn-assist', group: 'help', off: true },
+      { id: 'convert', name: 'Handschrift zu Text', sel: '#btn-convert', group: 'help', off: true },
       { id: 'math', name: 'Mathe-Hilfe', sel: '#btn-math', group: 'help', off: true },
+      { id: 'plot', name: 'Funktion zeichnen', sel: '#btn-plot', group: 'help', off: true },
+      { id: 'graph', name: 'Graph-Stift', sel: '#btn-graph', group: 'help', off: true },
       { id: 'record', name: 'Sprachaufnahme', sel: '#btn-record', group: 'help', off: true },
     ],
   },
@@ -48,12 +52,12 @@ export const SECTIONS = [
     hint: 'Stehen rechts neben den Werkzeugen',
     container: '.actions',
     items: [
-      { id: 'claude', name: 'Claude fragen', sel: '#btn-claude' },
-      { id: 'insert', name: 'Einfügen (Bild, Foto, PDF)', sel: '#btn-insert' },
-      { id: 'share', name: 'Teilen und Exportieren', sel: '#btn-share' },
+      { id: 'claude', name: 'Claude fragen', sel: '#btn-claude', off: true },
+      { id: 'insert', name: 'Einfügen (Bild, Foto, PDF)', sel: '#btn-insert', off: true },
+      { id: 'share', name: 'Teilen und Exportieren', sel: '#btn-share', off: true },
       { id: 'homework', name: 'Für zuhause markieren', sel: '#btn-homework' },
       { id: 'toc', name: 'Inhaltsverzeichnis', sel: '#btn-toc' },
-      { id: 'split', name: 'Zwei Notizen nebeneinander', sel: '#btn-split' },
+      { id: 'split', name: 'Zwei Notizen nebeneinander', sel: '#btn-split', off: true },
       { id: 'addpage', name: 'Seite hinzufügen', sel: '#btn-add-page', off: true },
       { id: 'template', name: 'Seitenvorlage', sel: '#btn-template', off: true },
       { id: 'pages', name: 'Seitenübersicht', sel: '#btn-pages' },
@@ -78,14 +82,6 @@ function load() {
   let saved = null;
   try {
     saved = JSON.parse(localStorage.getItem(KEY));
-    if (!saved) {
-      // Einstellung aus der alten Version übernehmen (dort gab es Schalter statt ⋮-Menü)
-      saved = JSON.parse(localStorage.getItem(OLD_KEY));
-      if (saved?.actions) {
-        // die neuen Standards für "rechts" gelten trotzdem (die Leiste wurde aufgeräumt)
-        delete saved.actions;
-      }
-    }
   } catch {
     /* nichts gespeichert */
   }
@@ -127,21 +123,45 @@ export function setupToolbarConfig({ onChange } = {}) {
   const itemOf = (id) => sectionOf(id)?.items.find((i) => i.id === id);
   const elementOf = (item) => item && document.querySelector(`.topbar ${item.sel}`);
 
-  // Leiste so umbauen, wie es eingestellt ist (Reihenfolge, sichtbar/im ⋮-Menü, Trennstriche)
+  // Zuletzt aus dem Werkzeugkasten benutzte Werkzeuge: stehen von selbst mit in der Leiste
+  let recent = [];
+  try {
+    recent = JSON.parse(localStorage.getItem(RECENT_KEY)) || [];
+  } catch {
+    recent = [];
+  }
+
+  // Leiste so umbauen, wie es eingestellt ist (Reihenfolge, sichtbar/im Werkzeugkasten, Trennstriche)
   function apply() {
     for (const sec of SECTIONS) {
       const box = document.querySelector(`.topbar ${sec.container}`);
       box.querySelectorAll(':scope > .tb-sep').forEach((el) => el.remove());
-      // Das, was immer am Ende bleiben soll (Favoriten, ⋮-Knopf)
+      // Das, was immer am Ende bleiben soll (Favoriten, Werkzeugkasten, ⋮-Knopf)
       const tail = [...box.querySelectorAll(':scope > .keep-last')];
       let lastGroup = null;
-      for (const entry of config[sec.id]) {
+      const shown = (entry) => entry.on || (sec.id === 'tools' && recent.includes(entry.id));
+      // erst die festen, dann die zuletzt benutzten (mit Trennstrich), dann der Rest (versteckt)
+      const order = [
+        ...config[sec.id].filter((e) => e.on),
+        ...recent.map((id) => config[sec.id].find((e) => e.id === id && !e.on)).filter(Boolean),
+        ...config[sec.id].filter((e) => !shown(e)),
+      ];
+      let recentStarted = false;
+      for (const entry of order) {
         const item = itemOf(entry.id);
         const el = elementOf(item);
         if (!el) continue;
-        el.classList.toggle('tb-off', !entry.on);
-        // Zwischen Gruppen (Schreiben | Bearbeiten | Zeigen | Helfer) ein feiner Trennstrich
-        if (entry.on && item.group) {
+        const isRecent = !entry.on && shown(entry);
+        el.classList.toggle('tb-off', !shown(entry));
+        el.classList.toggle('tb-recent', isRecent);
+        if (isRecent && !recentStarted) {
+          recentStarted = true;
+          const sep = document.createElement('i');
+          sep.className = 'tb-sep';
+          box.appendChild(sep);
+          lastGroup = 'recent';
+        } else if (entry.on && item.group) {
+          // Zwischen Gruppen (Schreiben | Bearbeiten | Zeigen | Helfer) ein feiner Trennstrich
           if (lastGroup && lastGroup !== item.group) {
             const sep = document.createElement('i');
             sep.className = 'tb-sep';
@@ -154,6 +174,46 @@ export function setupToolbarConfig({ onChange } = {}) {
       for (const el of tail) box.appendChild(el);
     }
     onChange?.();
+  }
+
+  // Werkzeug aus dem Werkzeugkasten benutzt: kommt vorne in "zuletzt benutzt" (höchstens 2)
+  function touchRecent(id) {
+    const sec = sectionOf(id);
+    if (sec?.id !== 'tools') return;
+    const entry = config.tools.find((e) => e.id === id);
+    if (!entry || entry.on) return;
+    recent = [id, ...recent.filter((x) => x !== id)].slice(0, MAX_RECENT);
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
+    } catch {
+      /* egal */
+    }
+    apply();
+  }
+
+  // In die Leiste heften (an) oder herausnehmen (aus) – z. B. über die Nadel im Werkzeugkasten
+  function setOn(id, on) {
+    const sec = sectionOf(id);
+    if (!sec) return;
+    const list = config[sec.id];
+    const entry = list.find((e) => e.id === id);
+    if (!entry || entry.on === on) return;
+    if (!on && sec.id === 'tools' && list.filter((e) => e.on).length <= 1) {
+      toast('Ein Werkzeug muss in der Leiste bleiben');
+      return;
+    }
+    // angeheftet: ans Ende der festen Knöpfe
+    const rest = list.filter((e) => e !== entry);
+    const next = on ? [...rest.filter((e) => e.on), { ...entry, on }, ...rest.filter((e) => !e.on)] : [...rest, { ...entry, on }];
+    config = { ...config, [sec.id]: next };
+    recent = recent.filter((x) => x !== id);
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
+    } catch {
+      /* egal */
+    }
+    save(config);
+    apply();
   }
 
   // Was gerade nicht in der Leiste ist (fürs ⋮-Menü): [{ id, name, icon, element, section }]
@@ -225,7 +285,8 @@ export function setupToolbarConfig({ onChange } = {}) {
         })
         .join('');
     };
-    return `<div class="tbc-prev-group tools">${group(SECTIONS[0])}</div>
+    const box = document.querySelector('#btn-toolbox svg')?.outerHTML || '';
+    return `<div class="tbc-prev-group tools">${group(SECTIONS[0])}<i class="tbc-prev-sep"></i><span class="tbc-prev-btn">${box}</span></div>
       <div class="tbc-prev-group actions">${group(SECTIONS[1])}<span class="tbc-prev-btn">${ICON.more}</span></div>`;
   }
 
@@ -236,7 +297,7 @@ export function setupToolbarConfig({ onChange } = {}) {
     return `<div class="tbc-row" data-id="${entry.id}" data-sec="${sec.id}">
       <button class="tbc-pm ${inBar ? 'minus' : 'plus'}" data-pm="${entry.id}" aria-label="${inBar ? 'Aus der Leiste nehmen' : 'In die Leiste'}">${inBar ? ICON.minus : ICON.plus}</button>
       <span class="tbc-icon">${iconOf(item)}</span>
-      <span class="tbc-name">${item.name}${!inBar ? `<small>${sec.id === 'tools' ? 'Werkzeug' : 'Knopf rechts'}</small>` : ''}</span>
+      <span class="tbc-name">${item.name}${!inBar ? `<small>${sec.id === 'tools' ? 'Im Werkzeugkasten' : 'Im ⋮-Menü'}</small>` : ''}</span>
       <span class="tbc-grip" data-grip aria-label="Ziehen zum Verschieben">${ICON.grip}</span>
     </div>`;
   }
@@ -250,7 +311,7 @@ export function setupToolbarConfig({ onChange } = {}) {
         (sec) => `<div class="tbc-sect"><b>${sec.name} in der Leiste</b><small>${sec.hint}. Ziehe die Tools, um sie zu entfernen oder neu anzuordnen.</small></div>
           <div class="tbc-list" data-zone="${sec.id}">${config[sec.id].filter((e) => e.on).map((e) => rowHTML(e, true)).join('')}</div>`
       ).join('') +
-      `<div class="tbc-sect"><b>Im ⋮-Menü</b><small>Was nicht in der Leiste ist, findest du oben rechts unter ⋮. Hierher ziehen = aus der Leiste nehmen.</small></div>
+      `<div class="tbc-sect"><b>Nicht in der Leiste</b><small>Werkzeuge findest du dann im Werkzeugkasten (⊞), Knöpfe oben rechts unter ⋮. Hierher ziehen = aus der Leiste nehmen.</small></div>
        <div class="tbc-list off" data-zone="off">${off.map((e) => rowHTML(e, false)).join('') || '<div class="tbc-empty">Alles ist in der Leiste.</div>'}</div>`;
   }
 
@@ -422,6 +483,16 @@ export function setupToolbarConfig({ onChange } = {}) {
     close,
     apply,
     hiddenItems,
+    touchRecent,
+    setOn,
+    // Für den Werkzeugkasten: Name, Symbol, Knopf und ob er fest in der Leiste steht
+    info(id) {
+      const item = itemOf(id);
+      const el = elementOf(item);
+      if (!item || !el) return null;
+      const entry = config[sectionOf(id).id].find((e) => e.id === id);
+      return { id, name: item.name, icon: iconOf(item), element: el, inBar: Boolean(entry?.on), section: sectionOf(id).id };
+    },
     isHidden: (id) => config[sectionOf(id)?.id]?.find((e) => e.id === id)?.on === false,
     get isOpen() {
       return Boolean(root);
@@ -429,9 +500,16 @@ export function setupToolbarConfig({ onChange } = {}) {
   };
 }
 
-// Wo soll ein Menü erscheinen? Am Knopf – oder, wenn der gerade im ⋮-Menü steckt, am ⋮-Knopf
+// Wo soll ein Menü erscheinen? Am Knopf – oder, wenn der gerade nicht in der Leiste steht, an dem
+// Knopf, über den er geöffnet wurde (Werkzeugkasten oder ⋮)
+let fallbackAnchor = null;
+export function setAnchorFallback(el) {
+  fallbackAnchor = el;
+}
 export function anchorRect(el) {
   const r = el?.getBoundingClientRect();
   if (r && r.width > 0) return r;
+  const f = fallbackAnchor?.getBoundingClientRect();
+  if (f && f.width > 0) return f;
   return document.getElementById('btn-more').getBoundingClientRect();
 }

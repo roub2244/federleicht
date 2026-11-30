@@ -78,6 +78,8 @@ const DEFAULTS = {
   // Einstellungen der Handschrifthilfe: Hilfslinie, geraderücken, auf Papierlinien setzen,
   // an die Zeilenhöhe anpassen, Zeilenhöhe auf Karopapier (Kästchen)
   assistOpts: { guide: true, straighten: true, snap: true, fit: true, boxes: 2 },
+  graph: false,           // Graph-Stift: Achsen und skizzierte Kurven werden sauber (siehe graph.js)
+  graphOpts: { marks: true, curves: true },
   recent: [],             // zuletzt benutzte eigene Farben
   favorites: [],          // Lieblingsstifte: { type, color, size, opacity? }
 };
@@ -109,6 +111,7 @@ export function loadTools() {
     fill: { ...DEFAULTS.fill, ...saved.fill },
     laser: { ...DEFAULTS.laser, ...saved.laser },
     assistOpts: { ...DEFAULTS.assistOpts, ...saved.assistOpts },
+    graphOpts: { ...DEFAULTS.graphOpts, ...saved.graphOpts },
     recent: Array.isArray(saved.recent) ? saved.recent : [],
     favorites: Array.isArray(saved.favorites) ? saved.favorites : [],
   };
