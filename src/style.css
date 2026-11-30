@@ -2597,30 +2597,78 @@ body {
 }
 
 /* ---------- Text: Format-Leiste (erscheint beim Bearbeiten eines Textfelds) ---------- */
+/* Sie steht IN der oberen Leiste – quer anstelle der Werkzeuge und der Knöpfe rechts, hochkant in
+   der zweiten Reihe. So liegt sie nie über dem Text, den man gerade schreibt, und unten bleibt alles
+   frei (dort ist bei Samsung die Taskleiste und beim Tippen die Tastatur). */
 .textbar {
-  position: fixed;
-  z-index: 9;
-  top: calc(68px + env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
+  grid-row: 1;
+  grid-column: 2 / -1;
+  justify-self: center;
   display: flex;
   align-items: center;
   gap: 2px;
-  max-width: calc(100vw - 16px);
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 5px 6px;
+  padding: 4px;
   border-radius: 999px;
-  background: var(--glass-strong);
-  -webkit-backdrop-filter: blur(28px) saturate(1.8);
-  backdrop-filter: blur(28px) saturate(1.8);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--menu-shadow);
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px var(--line);
   animation: tb-in 0.18s ease-out;
+}
+.textbar::-webkit-scrollbar {
+  display: none;
+}
+.textbar .tb-font,
+.textbar .tb-size {
+  background: var(--bar);
 }
 
 @keyframes tb-in {
-  from { opacity: 0; transform: translate(-50%, -6px); }
+  from { opacity: 0; transform: translateY(-4px); }
+}
+
+/* Beim Schreiben: Werkzeuge (und quer auch die Knöpfe rechts) weg, dort steht die Format-Leiste */
+html.text-editing .topbar .tools {
+  display: none;
+}
+@media (min-width: 1101px) {
+  html.text-editing .topbar {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  html.text-editing .topbar .bar-left {
+    max-width: 34vw;
+  }
+  html.text-editing .topbar .actions {
+    display: none;
+  }
+}
+@media (max-width: 1100px) {
+  .textbar {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+/* Hochkant etwas enger, damit alle Knöpfe ohne Wischen in die Reihe passen */
+@media (max-width: 900px) {
+  .textbar .tb-btn {
+    min-width: 36px;
+    padding: 0 4px;
+  }
+  .textbar .tb-font {
+    width: 116px;
+    padding: 0 6px 0 11px;
+  }
+  .textbar .tb-size .tb-btn {
+    min-width: 30px;
+  }
+  .textbar .tb-sep {
+    margin: 0 2px;
+  }
+  .textbar .tb-done {
+    padding: 0 12px 0 10px;
+  }
 }
 
 .tb-btn,
