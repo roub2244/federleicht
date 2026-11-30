@@ -1083,12 +1083,13 @@ textEditor = setupTextEditor({
     undoButton.disabled = on ? false : !history.canUndo;
     redoButton.disabled = on ? false : !history.canRedo;
   },
-  // Cursor nicht unter der Tastatur oder der Format-Leiste verstecken
+  // Cursor nicht unter der Tastatur verstecken (die Format-Leiste steht in der oberen Leiste,
+  // also über dem Blatt – dafür braucht es oben nur etwas Luft)
   ensureVisible(rect) {
     if (!rect) return;
     const vv = window.visualViewport;
     const bottom = (vv ? vv.height + vv.offsetTop : window.innerHeight) - 24;
-    const top = stage.getBoundingClientRect().top + 76;
+    const top = stage.getBoundingClientRect().top + 12;
     if (rect.bottom > bottom) app.panBy(0, bottom - rect.bottom - 40);
     else if (rect.top < top) app.panBy(0, top - rect.top + 20);
   },

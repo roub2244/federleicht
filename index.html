@@ -197,12 +197,13 @@
           <svg viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="12" cy="18.5" r="1.5" /></svg>
         </button>
       </div>
+      <!-- Format-Leiste für Text: steht beim Bearbeiten eines Textfelds HIER in der oberen Leiste
+           (anstelle der Werkzeuge) – so liegt sie nie über dem Text auf dem Blatt -->
+      <div id="textbar" class="textbar" role="toolbar" aria-label="Text formatieren" hidden></div>
     </header>
 
     <!-- Popup mit den Einstellungen des Werkzeugs (wird von toolbar.js gefüllt) -->
     <div id="popup" class="popup" hidden></div>
-    <!-- Format-Leiste für Text (erscheint, während ein Textfeld bearbeitet wird) -->
-    <div id="textbar" class="textbar" role="toolbar" aria-label="Text formatieren" hidden></div>
     <div id="textbar-pop" class="textbar-pop" hidden></div>
     <!-- Popup "Einfügen" / "Teilen" (wird von mediamenu.js gefüllt) -->
     <div id="media-popup" class="popup media-popup" hidden></div>
