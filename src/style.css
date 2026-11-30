@@ -1636,6 +1636,45 @@ body {
   display: block;
 }
 
+/* größer und mit Text, damit man ihn im Unterricht sofort trifft und sieht, ob er an ist */
+.topbar #btn-lock {
+  width: auto;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 15px 0 12px;
+  border-radius: 999px;
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 650;
+}
+.topbar #btn-lock svg {
+  width: 26px;
+  height: 26px;
+  stroke-width: 2;
+}
+.topbar #btn-lock.locked {
+  background: var(--accent);
+  box-shadow: none;
+  color: #fff;
+}
+#btn-lock span.lock-open,
+#btn-lock.locked span.lock-closed {
+  display: inline;
+}
+@media (max-width: 520px) {
+  .topbar #btn-lock span {
+    display: none !important;
+  }
+  .topbar #btn-lock {
+    padding: 0 10px;
+  }
+}
+
 /* ---------- Startbildschirm ---------- */
 .home {
   position: fixed;
