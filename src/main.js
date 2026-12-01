@@ -22,13 +22,13 @@ import { setupHome } from './home.js';
 import { askText, toast, progressBox, chooseAction } from './dialog.js';
 import { setupLasso } from './lasso.js';
 import { recognizeShape, shapeFromDrag, densify, transformShape, FILL_MODES, fillable, fitsShape } from './shapes.js';
-import { prepareImage, createImageItem, placeMatrix, remember, canvasBlob, onMediaLoaded, ensureLoaded, imageIdsOf, fileIdsOf, mediaSettings, pageDark } from './media.js';
+import { prepareImage, createImageItem, placeMatrix, remember, canvasBlob, onMediaLoaded, ensureLoaded, imageIdsOf, fileIdsOf, mediaSettings, pageDark, getBitmap } from './media.js';
 import { importPdf, scheduleSharp } from './pdfdoc.js';
 import { exportPdf, exportImage, renderPage, fileName, canShareFile, shareFile, downloadFile } from './export.js';
 import { setupMediaMenu } from './mediamenu.js';
 import { setupClaudeMenu } from './claudemenu.js';
 import { computeFill, createFill } from './fill.js';
-import { openImageEditor } from './imageeditor.js';
+import { openImageEditor, detectSheet } from './imageeditor.js';
 import { setupLaser } from './laser.js';
 import { setAnchorFallback, setupToolbarConfig } from './toolbarconfig.js';
 import { setupMoreMenu } from './moremenu.js';
@@ -37,7 +37,7 @@ import { openOptions, closeOptions, optionsOpen } from './optionspopup.js';
 import { setupAreaPick } from './areapick.js';
 import { setupRuler } from './ruler.js';
 import * as lock from './lock.js';
-import { isDark, onPrefsChange } from './theme.js';
+import { isDark, onPrefsChange, getPrefs, setPref } from './theme.js';
 import { PANE, SESSION_KEY, setupPane, send as paneSend, otherNote, otherSide, enterSplit, leaveSplit } from './splitpane.js';
 import { setupAssist } from './assist.js';
 import { convertHandwriting } from './convert.js';
@@ -384,6 +384,14 @@ const app = {
   },
 
   // ---------- Text ----------
+  // Darf der Finger gerade zeichnen bzw. das Lasso ziehen? (Einstellungen, Standard: nein)
+  fingerInk() {
+    const P = getPrefs();
+    if (areaPick.active || tools.tool === 'lasso') return Boolean(P.fingerSelect);
+    if (tools.tool === 'text') return false;
+    return Boolean(P.fingerDraw);
+  },
+
   textMode() {
     return tools.tool === 'text';
   },
@@ -1140,8 +1148,9 @@ onMediaLoaded(() => {
 renderer.onBackgrounds = (list) => scheduleSharp(list, () => renderer.requestRender());
 
 mediaMenu = setupMediaMenu({
-  insertImages: (files) => insertImages(files),
+  insertImages: (files, opts) => insertImages(files, null, opts),
   insertPdf: (file) => insertPdf(file),
+  scanSheet: () => scanSheet(),
   exportNote: (kind, which) => exportNote(kind, which),
   pageCount: () => doc.count,
   currentPage: () => currentIndex(),
@@ -1179,7 +1188,7 @@ claudeMenu = setupClaudeMenu({
 });
 
 // Bilder einfügen: mittig in den sichtbaren Teil der aktuellen Seite (oder an Stelle "at" = Dokument-Punkt)
-async function insertImages(files, at = null) {
+async function insertImages(files, at = null, { camera = false } = {}) {
   if (!note) return;
   const images = files.filter((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|heic|avif)$/i.test(f.name));
   if (!images.length) return toast('Das ist kein Bild');
@@ -1232,17 +1241,156 @@ async function insertImages(files, at = null) {
   commitChanges([{ page, added, removed: [] }]);
   renderer.renderNow();
   lasso.select(page, added); // gleich ausgewählt: verschieben, größer/kleiner, drehen
+  // Blattsuchmodus (Einstellungen): Foto von der Kamera -> Blatt gleich suchen und gerade rücken
+  if (camera && added.length === 1 && getPrefs().scanAuto) {
+    const quad = findSheetOf(added[0]);
+    if (quad) {
+      editImage(page, added[0], { preset: { quad, filter: getPrefs().scanFilter || 'scan' } });
+      return;
+    }
+    toast('Kein Blatt auf dem Foto erkannt – als Bild eingefügt');
+    return;
+  }
   toast(added.length === 1 ? 'Bild eingefügt – ziehen zum Verschieben, Ecken für die Größe' : `${added.length} Bilder eingefügt`);
 }
 
+// Blatt auf einem Bild suchen (Ecken in Bildpunkten des Originals) – oder null
+function findSheetOf(item) {
+  const bmp = getBitmap(item.blobId);
+  if (!bmp) return null;
+  try {
+    return detectSheet(bmp, bmp.width, bmp.height);
+  } catch (err) {
+    console.error(err);
+    return null;
+  }
+}
+
+// ---------- Arbeitsblatt als eigene Seite (Scannen) ----------
+// Das fertige, gerade gerückte Blatt wird der Hintergrund einer neuen Seite – wie bei einer PDF.
+// origin = { page, item }: das Bild, aus dem es gemacht wurde (verschwindet dafür von dort).
+// Alles zusammen ist EIN Schritt zum Rückgängigmachen.
+async function scanToPage(canvas, origin = null) {
+  if (!note) return;
+  const blob = await canvasBlob(canvas, 'image/webp', 0.92);
+  const blobId = store.uid();
+  await store.putBlob(blobId, blob);
+  const bitmap = window.createImageBitmap ? await createImageBitmap(canvas) : null;
+  remember(blobId, bitmap || canvas);
+  // Fast genau DIN A4 (hoch oder quer)? Dann genau A4 – füllt die Seite ohne weißen Rand
+  let bw = canvas.width;
+  let bh = canvas.height;
+  const a4 = PAGE_HEIGHT / PAGE_WIDTH;
+  const ratio = bh / bw;
+  if (Math.abs(ratio - a4) / a4 < 0.1) bh = bw * a4;
+  else if (Math.abs(1 / ratio - a4) / a4 < 0.1) bw = bh * a4;
+  const bg = { blobId, w: bw, h: bh, scan: true };
+  if (bitmap) canvas.width = canvas.height = 0;
+  if (!note) return;
+  textEditor.finish();
+  lasso.clear();
+  const fresh = { ...createPage(PDF_TEMPLATE), bg };
+  const before = [...doc.pages];
+  const strokes = [];
+  let at;
+  if (origin && doc.pages.includes(origin.page)) {
+    const i = doc.pages.indexOf(origin.page);
+    const alone = !origin.page.bg && origin.page.strokes.every((st) => st === origin.item);
+    if (alone) {
+      // Auf der Seite war nur das Foto: die Seite selbst wird zum Arbeitsblatt
+      doc.pages.splice(i, 1, fresh);
+      at = i;
+    } else {
+      if (origin.page.strokes.includes(origin.item)) {
+        removeStrokes(origin.page.strokes, [origin.item]);
+        strokes.push({ page: origin.page, added: [], removed: [origin.item] });
+      }
+      doc.pages.splice(i + 1, 0, fresh);
+      at = i + 1;
+    }
+  } else {
+    // Vom ⋮-Menü: nach der aktuellen Seite (eine ganz leere Notiz wird ersetzt)
+    const emptyNote = doc.pages.every((pg) => pg.strokes.length === 0 && !pg.bg);
+    at = emptyNote ? 0 : currentIndex() + 1;
+    doc.pages.splice(at, emptyNote ? doc.pages.length : 0, fresh);
+  }
+  history.push({ pages: { before, after: [...doc.pages] }, strokes });
+  pagesChanged();
+  markDirty([fresh, ...strokes.map((c) => c.page)], true);
+  goTo(at, false);
+  toast('Als Seite eingefügt – einfach draufschreiben');
+}
+
+// ⋮-Menü „Arbeitsblatt scannen“: Foto (oder Bild aus der Galerie) -> Blatt suchen -> neue Seite
+const scanInputs = {};
+for (const kind of ['camera', 'gallery']) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  if (kind === 'camera') input.setAttribute('capture', 'environment');
+  input.hidden = true;
+  document.body.appendChild(input);
+  input.addEventListener('change', () => {
+    const file = input.files[0];
+    input.value = '';
+    if (file) scanFile(file);
+  });
+  scanInputs[kind] = input;
+}
+
+async function scanSheet() {
+  if (!note) return;
+  const how = await chooseAction({
+    title: 'Arbeitsblatt scannen',
+    text: 'Das Blatt wird gesucht, gerade gerückt und als eigene Seite eingefügt – du schreibst direkt darauf.',
+    actions: [
+      { id: 'gallery', label: 'Aus der Galerie' },
+      { id: 'camera', label: 'Foto aufnehmen', primary: true },
+    ],
+  });
+  if (how) scanInputs[how].click();
+}
+
+async function scanFile(file) {
+  if (!note) return;
+  const busy = progressBox({ title: 'Blatt wird gesucht …' });
+  busy.update('Einen Moment', null);
+  let item = null;
+  let quad = null;
+  try {
+    const img = await prepareImage(file);
+    const blobId = store.uid();
+    await store.putBlob(blobId, img.blob);
+    remember(blobId, img.bitmap);
+    item = { tool: 'image', blobId, iw: img.w, ih: img.h };
+    await new Promise((r) => setTimeout(r, 30));
+    quad = findSheetOf(item);
+  } catch (err) {
+    console.error(err);
+    toast('Das Bild lässt sich nicht öffnen');
+  } finally {
+    busy.close();
+  }
+  if (!item || !note) return;
+  openImageEditor({
+    item,
+    toast,
+    asPage: true,
+    preset: { quad, filter: quad ? getPrefs().scanFilter || 'scan' : 'none' },
+    onDone: ({ canvas }) => scanToPage(canvas),
+  });
+}
+
 // Bild bearbeiten (zuschneiden, drehen, geraderücken, Filter – siehe imageeditor.js)
-function editImage(page, item) {
+function editImage(page, item, { preset = null } = {}) {
   textEditor.finish();
   openImageEditor({
     item,
     toast,
-    async onDone({ canvas, src, reset, center }) {
+    preset,
+    async onDone({ canvas, src, reset, center, asPage }) {
       if (!doc.pages.includes(page) || !page.strokes.includes(item)) return;
+      if (asPage) return scanToPage(canvas, { page, item });
       let blobId = src.blobId;
       let w = src.iw;
       let h = src.ih;
@@ -2647,6 +2795,37 @@ moreEntries.push({
     hint: PANE ? 'Diese Notiz bleibt offen, die andere wird gespeichert' : 'Links diese Notiz, rechts eine zweite – Trennlinie verschiebbar',
     on: Boolean(PANE),
     run: toggleSplit,
+  }),
+});
+
+// ⋮-Menü: Arbeitsblatt scannen (Foto -> Blatt suchen -> eigene Seite)
+const SCAN_ICON = '<svg viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M8.5 7.5h5l2 2v7h-7z"/><path d="M10.5 12.5h3M10.5 14.5h3"/></svg>';
+moreEntries.push({
+  group: 'Notiz',
+  row: () => note && { icon: SCAN_ICON, label: 'Arbeitsblatt scannen', hint: 'Foto machen – das Blatt wird gefunden, gerade gerückt und eine eigene Seite', run: scanSheet },
+});
+
+// ⋮-Menü: Finger (Standard: aus – der Finger scrollt nur, geschrieben wird mit dem S Pen)
+const FINGER_DRAW_ICON = '<svg viewBox="0 0 24 24"><path d="M9 12.5V5.8a1.6 1.6 0 0 1 3.2 0V11"/><path d="M12.2 10.2V9a1.6 1.6 0 0 1 3.2 0v2.2"/><path d="M15.4 10.6a1.6 1.6 0 0 1 3.1.4v3.2a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.7-2.3L5 15.2a1.5 1.5 0 0 1 2.3-1.9L9 15"/><path d="M3 4.5c1.5-1.2 3-1.2 4.2 0" stroke-dasharray="1.5 1.5"/></svg>';
+const FINGER_SELECT_ICON = '<svg viewBox="0 0 24 24"><path d="M9 12.5V5.8a1.6 1.6 0 0 1 3.2 0V11"/><path d="M12.2 10.2V9a1.6 1.6 0 0 1 3.2 0v2.2"/><path d="M15.4 10.6a1.6 1.6 0 0 1 3.1.4v3.2a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.7-2.3L5 15.2a1.5 1.5 0 0 1 2.3-1.9L9 15"/><path d="M14 3.2c3 0 5.5 1.2 5.5 2.8S17 8.8 14 8.8" stroke-dasharray="1.6 1.4"/></svg>';
+moreEntries.push({
+  group: 'Finger',
+  row: () => ({
+    icon: FINGER_DRAW_ICON,
+    label: 'Mit dem Finger zeichnen',
+    hint: 'Stift, Textmarker, Radierer, Formen – scrollen dann mit 2 Fingern',
+    toggle: Boolean(getPrefs().fingerDraw),
+    run: () => setPref('fingerDraw', !getPrefs().fingerDraw),
+  }),
+});
+moreEntries.push({
+  group: 'Finger',
+  row: () => ({
+    icon: FINGER_SELECT_ICON,
+    label: 'Mit dem Finger auswählen',
+    hint: 'Lasso mit dem Finger ziehen – scrollen dann mit 2 Fingern',
+    toggle: Boolean(getPrefs().fingerSelect),
+    run: () => setPref('fingerSelect', !getPrefs().fingerSelect),
   }),
 });
 

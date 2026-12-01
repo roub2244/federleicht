@@ -6,7 +6,9 @@
 //
 // Bedienung:
 //   Notiz antippen              -> öffnen
-//   "…" oder lange drücken      -> Umbenennen, Favorit, Verschieben, Duplizieren, Löschen
+//   "…"                         -> Umbenennen, Favorit, Verschieben, Duplizieren, Löschen
+//   lange drücken / ☑ oben      -> Mehrfachauswahl: mehrere Notizen antippen, dann zusammen
+//                                 verschieben, als Favorit markieren oder löschen
 //   Ordner: "+" bei "Ordner"    -> neuer Ordner (Name, Farbe, Symbol), "…" am Ordner -> bearbeiten,
 //                                 Unterordner, verschieben, löschen
 //   Ordner liegen als große, farbige Kacheln über den Notizen; Unterordner im Ordner.
@@ -59,6 +61,8 @@ const ICON = {
   backup: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 15.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg>',
   upload: '<svg viewBox="0 0 24 24"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5"/><path d="M4.5 15.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  select: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>',
+  selectAll: '<svg viewBox="0 0 24 24"><rect x="7.5" y="7.5" width="13" height="13" rx="3"/><path d="M4 15.5V6a2 2 0 0 1 2-2h9.5"/><path d="m10.8 14.2 2 2 4-4.2"/></svg>',
   grid: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><rect x="3.5" y="5" width="3" height="3" rx=".8"/><rect x="3.5" y="10.5" width="3" height="3" rx=".8"/><rect x="3.5" y="16" width="3" height="3" rx=".8"/></svg>',
   chevron: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
@@ -96,6 +100,8 @@ export function setupHome(api) {
   let typing = null; // Tipp-Trainer (siehe typing.js), wird erst beim ersten Öffnen gebaut
   let search = '';
   let drawerOpen = false;
+  // Mehrfachauswahl: null = aus, sonst die IDs der ausgewählten Notizen
+  let selection = null;
   let viewMode = readJSON('homeView', 'grid');                // 'grid' | 'list'
   const expanded = new Set(readJSON('homeExpanded', []));    // aufgeklappte Ordner in der Seitenleiste
   const bitmaps = new Map(); // Vorschaubilder: Notiz-ID -> { key, bitmap }
@@ -147,11 +153,13 @@ export function setupHome(api) {
         </div>
         <label class="h-search">${ICON.search}<input type="search" placeholder="Suchen – auch in Handschrift" autocomplete="off" /></label>
         <button class="h-icon h-lockbtn" data-act="lock" hidden></button>
+        <button class="h-icon" data-act="select" aria-label="Auswählen" title="Mehrere Notizen auswählen">${ICON.select}</button>
         <button class="h-icon" data-act="sort" aria-label="Sortieren" title="Sortieren">${ICON.sort}</button>
         <button class="h-icon" data-act="view" aria-label="Ansicht wechseln" title="Raster oder Liste"></button>
         <button class="h-chip h-pdf" data-act="import-pdf" title="PDF öffnen und darauf schreiben">${ICON.pdf}<span>PDF öffnen</span></button>
         <button class="h-chip" data-act="empty-trash" hidden>Papierkorb leeren</button>
       </header>
+      <div class="h-selbar" hidden></div>
       <div class="h-scroll">
         <div class="h-content"></div>
         <div class="h-empty" hidden></div>
@@ -229,6 +237,10 @@ export function setupHome(api) {
   function render() {
     renderNav();
     renderLockButton();
+    // Auswahl gibt es nur in den Notiz-Listen (nicht bei Suche, Heute, Tipp-Trainer, Markierungen)
+    const listView = !search.trim() && ['all', 'fav', 'folder', 'trash'].includes(filter.kind);
+    if (selection && !listView) endSelection(false);
+    root.querySelector('[data-act="select"]').hidden = !listView;
     if (search.trim() && filter.kind !== 'trash') return renderSearch();
     root.classList.toggle('today-view', filter.kind === 'today');
     root.classList.toggle('typing-view', filter.kind === 'typing');
@@ -274,6 +286,7 @@ export function setupHome(api) {
       }
     }
     grid.innerHTML = html;
+    renderSelection(list);
     empty.hidden = list.length > 0 || (showFolders && sub.length > 0);
     if (!empty.hidden) empty.innerHTML = emptyText();
     drawThumbs(list);
@@ -392,7 +405,7 @@ export function setupHome(api) {
     const pages = n.pageCount || n.pageIds?.length || 1;
     const when = filter.kind === 'trash' ? `Gelöscht ${formatDate(n.deletedAt)}` : formatDate(sort === 'created' ? n.created : n.updated);
     const locked = lockedNote(n);
-    return `<div class="n-card${locked ? ' locked' : ''}${hiddenNote(n) ? ' sealed' : ''}" data-id="${n.id}">
+    return `<div class="n-card${locked ? ' locked' : ''}${hiddenNote(n) ? ' sealed' : ''}${selection?.has(n.id) ? ' picked' : ''}" data-id="${n.id}">
       <div class="n-thumb"><canvas></canvas>${pages > 1 ? `<span class="n-pages">${pages}</span>` : ''}${n.favorite ? `<span class="n-star">${ICON.star}</span>` : ''}${locked ? `<span class="n-lock">${ICON.lock}</span>` : ''}${markBadge(n)}</div>
       <div class="n-info">
         <div class="n-title">${esc(n.title || 'Ohne Titel')}</div>
@@ -413,7 +426,7 @@ export function setupHome(api) {
   // Listen-Ansicht: kleine Vorschau, Titel, Ordner, erstellt/geändert, Seiten
   function noteRow(n) {
     const pages = n.pageCount || n.pageIds?.length || 1;
-    return `<div class="n-card n-row${hiddenNote(n) ? ' sealed' : ''}" data-id="${n.id}">
+    return `<div class="n-card n-row${hiddenNote(n) ? ' sealed' : ''}${selection?.has(n.id) ? ' picked' : ''}" data-id="${n.id}">
       <div class="n-thumb"><canvas></canvas></div>
       <div class="n-rinfo">
         <div class="n-title">${lockedNote(n) ? `<span class="n-rlock">${ICON.lock}</span>` : ''}${n.favorite ? `<span class="n-rstar">${ICON.star}</span>` : ''}${openMarks(n) && !hiddenNote(n) ? '<span class="n-rmark" title="Für zuhause markiert">!</span>' : ''}${esc(n.title || 'Ohne Titel')}</div>
@@ -523,6 +536,8 @@ export function setupHome(api) {
       return render();
     }
     if (act === 'import-pdf') return pdfInput.click();
+    if (act === 'select') return selection ? endSelection() : startSelection(null);
+    if (t.closest('.h-selbar')) return selbarClick(t);
     if (act === 'new-folder') return newFolder();
     if (act === 'sort') return openSortMenu(t.closest('button'));
     if (act === 'settings') return showSettings();
@@ -570,6 +585,7 @@ export function setupHome(api) {
     if (navItem) {
       const f = navItem.dataset.filter === 'folder' && folderOf(navItem.dataset.id);
       if (f && hiddenFolder(f) && !(await lock.unlock('Ordner gesperrt'))) return;
+      if (selection) endSelection(false);
       filter = navItem.dataset.filter === 'folder' ? { kind: 'folder', id: navItem.dataset.id } : { kind: navItem.dataset.filter };
       saveJSON('homeFilter', filter);
       drawerOpen = false;
@@ -579,6 +595,7 @@ export function setupHome(api) {
 
     if (filter.kind === 'marks' && t.closest('.mk')) return marksClick(t);
     const card = t.closest('.n-card');
+    if (card && selection) return toggleSelected(card.dataset.id);
     if (card) {
       if (t.closest('[data-more]')) return openNoteMenu(card.dataset.id, t.closest('[data-more]'));
       const note = notes.find((n) => n.id === card.dataset.id);
@@ -608,8 +625,13 @@ export function setupHome(api) {
         suppressClick = true;
         setTimeout(() => (suppressClick = false), 400);
         navigator.vibrate?.(12);
-        if (card.classList.contains('n-card')) openNoteMenu(card.dataset.id, card.querySelector('[data-more]'));
-        else openFolderMenu(card.dataset.id || card.dataset.folder, card);
+        if (card.classList.contains('n-card')) {
+          // Lange drücken auf eine Notiz = Mehrfachauswahl (wie in Samsung Notes); in der Suche: Menü
+          if (card.closest('.h-grid, .n-list') && !search.trim()) {
+            if (selection) toggleSelected(card.dataset.id);
+            else startSelection(card.dataset.id);
+          } else openNoteMenu(card.dataset.id, card.querySelector('[data-more]'));
+        } else if (!selection) openFolderMenu(card.dataset.id || card.dataset.folder, card);
       }, LONG_PRESS_MS),
     };
   });
@@ -623,6 +645,7 @@ export function setupHome(api) {
   root.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function openFolder(id) {
+    if (selection) endSelection(false);
     filter = id ? { kind: 'folder', id } : { kind: 'all' };
     if (id) for (const p of pathOf(folders, id).slice(0, -1)) expanded.add(p.id);
     saveJSON('homeFilter', filter);
@@ -672,11 +695,13 @@ export function setupHome(api) {
     if (!note) return;
     if (note.deletedAt) {
       return showMenu(anchor, [
+        { icon: ICON.select, label: 'Auswählen (mehrere)', run: () => startSelection(note.id) },
         { icon: ICON.restore, label: 'Wiederherstellen', run: () => update(note, { deletedAt: null }, 'Notiz wiederhergestellt') },
         { icon: ICON.trash, label: 'Endgültig löschen', danger: true, run: () => deleteForever(note) },
       ]);
     }
     showMenu(anchor, [
+      { icon: ICON.select, label: 'Auswählen (mehrere)', run: () => startSelection(note.id) },
       { icon: ICON.rename, label: 'Umbenennen', run: () => renameNote(note) },
       { icon: ICON.star, label: note.favorite ? 'Kein Favorit mehr' : 'Als Favorit markieren', run: () => update(note, { favorite: !note.favorite }) },
       { icon: ICON.move, label: 'In Ordner verschieben', run: () => moveNote(note) },
@@ -897,6 +922,155 @@ export function setupHome(api) {
     }
   }
 
+  // ---------- Mehrfachauswahl ----------
+  function startSelection(id) {
+    closeMenu();
+    selection = new Set(id ? [id] : []);
+    navigator.vibrate?.(10);
+    render();
+  }
+
+  function endSelection(redraw = true) {
+    selection = null;
+    root.classList.remove('selecting');
+    root.querySelector('.h-selbar').hidden = true;
+    if (redraw) render();
+  }
+
+  function toggleSelected(id) {
+    if (!selection) return;
+    if (selection.has(id)) selection.delete(id);
+    else selection.add(id);
+    const card = grid.querySelector(`.n-card[data-id="${CSS.escape(id)}"]`);
+    card?.classList.toggle('picked', selection.has(id));
+    renderSelection(visibleNotes());
+  }
+
+  // Leiste oben: „3 ausgewählt“, Alle, und was man mit allen zusammen machen kann
+  function renderSelection(list) {
+    const bar = root.querySelector('.h-selbar');
+    root.classList.toggle('selecting', Boolean(selection));
+    if (!selection) {
+      bar.hidden = true;
+      return;
+    }
+    // Nur, was gerade zu sehen ist, bleibt ausgewählt
+    const ids = new Set(list.map((n) => n.id));
+    for (const id of [...selection]) if (!ids.has(id)) selection.delete(id);
+    const k = selection.size;
+    const all = k > 0 && k === list.length;
+    const trashView = filter.kind === 'trash';
+    const chosen = list.filter((n) => selection.has(n.id));
+    const allFav = chosen.length > 0 && chosen.every((n) => n.favorite);
+    const btn = (act, icon, label, extra = '') => `<button class="h-selbtn${extra}" data-sel="${act}"${k ? '' : ' disabled'}>${icon}<span>${label}</span></button>`;
+    bar.hidden = false;
+    bar.innerHTML = `
+      <button class="h-icon" data-sel="close" aria-label="Auswahl beenden" title="Auswahl beenden">${ICON.close}</button>
+      <div class="h-selcount"><b>${k ? `${k} ausgewählt` : 'Notizen antippen'}</b><small>${k ? `von ${list.length}` : 'zum Auswählen'}</small></div>
+      <button class="h-selall${all ? ' on' : ''}" data-sel="all">${ICON.selectAll}<span>${all ? 'Keine' : 'Alle'}</span></button>
+      <span class="h-selgap"></span>
+      ${
+        trashView
+          ? btn('restore', ICON.restore, 'Wiederherstellen') + btn('forever', ICON.trash, 'Endgültig löschen', ' danger')
+          : btn('fav', ICON.star, allFav ? 'Kein Favorit' : 'Favorit') + btn('move', ICON.move, 'Verschieben') + btn('copy', ICON.copy, 'Duplizieren') + btn('trash', ICON.trash, 'Löschen', ' danger')
+      }`;
+  }
+
+  async function selbarClick(t) {
+    const act = t.closest('[data-sel]')?.dataset.sel;
+    if (!act || !selection) return;
+    const list = visibleNotes();
+    if (act === 'close') return endSelection();
+    if (act === 'all') {
+      const all = selection.size === list.length;
+      selection = new Set(all ? [] : list.map((n) => n.id));
+      return render();
+    }
+    const chosen = list.filter((n) => selection.has(n.id));
+    if (!chosen.length) return;
+    const word = (k) => `${k} ${k === 1 ? 'Notiz' : 'Notizen'}`;
+    if (act === 'fav') {
+      const on = !chosen.every((n) => n.favorite);
+      for (const n of chosen) {
+        n.favorite = on;
+        await store.putNote(n);
+      }
+      toast(on ? `${word(chosen.length)} als Favorit markiert` : `${word(chosen.length)}: kein Favorit mehr`);
+      return render();
+    }
+    if (act === 'move') {
+      const options = [
+        { id: '__none', label: 'Ohne Ordner' },
+        ...flatTree(folders).map(({ folder: f, depth }) => ({ id: f.id, label: f.name, icon: badge(f, 'dlg-badge'), depth })),
+        { id: '__new', label: '+ Neuer Ordner …' },
+      ];
+      let target = await chooseFrom({ title: `${word(chosen.length)} verschieben nach`, options });
+      if (!target) return;
+      if (target === '__new') {
+        const f = await newFolder(false);
+        if (!f) return;
+        target = f.id;
+      }
+      const folderId = target === '__none' ? null : target;
+      for (const n of chosen) {
+        n.folderId = folderId;
+        await store.putNote(n);
+      }
+      toast(`${word(chosen.length)} verschoben nach „${folderId ? folderOf(folderId)?.name : 'Ohne Ordner'}“`);
+      return endSelection();
+    }
+    if (act === 'copy') {
+      for (const n of chosen) await duplicate(n, true);
+      toast(`${word(chosen.length)} dupliziert`);
+      return endSelection();
+    }
+    if (act === 'trash') {
+      const now = Date.now();
+      for (const n of chosen) {
+        n.deletedAt = now;
+        await store.putNote(n);
+      }
+      endSelection();
+      toast(`${word(chosen.length)} in den Papierkorb gelegt`, {
+        label: 'Rückgängig',
+        run: async () => {
+          for (const n of chosen) {
+            n.deletedAt = null;
+            await store.putNote(n);
+          }
+          render();
+        },
+      });
+      return;
+    }
+    if (act === 'restore') {
+      for (const n of chosen) {
+        n.deletedAt = null;
+        await store.putNote(n);
+      }
+      toast(`${word(chosen.length)} wiederhergestellt`);
+      return endSelection();
+    }
+    if (act === 'forever') {
+      const ok = await confirmBox({
+        title: 'Endgültig löschen?',
+        text: `${word(chosen.length)} ${chosen.length === 1 ? 'ist' : 'sind'} danach wirklich weg.`,
+        ok: 'Löschen',
+        danger: true,
+      });
+      if (!ok) return;
+      for (const n of chosen) await store.deleteNoteForever(n);
+      notes = notes.filter((n) => !chosen.includes(n));
+      endSelection();
+      store.cleanupBlobs().catch(() => {});
+    }
+  }
+
+  // Zurück-Taste / Esc beendet die Auswahl
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && selection && !root.hidden && !document.querySelector('.dlg-back')) endSelection();
+  });
+
   // ---------- Aktionen ----------
   async function update(note, changes, message) {
     Object.assign(note, changes);
@@ -928,7 +1102,7 @@ export function setupHome(api) {
     update(note, { folderId }, `Verschoben nach „${name}“`);
   }
 
-  async function duplicate(note) {
+  async function duplicate(note, quiet = false) {
     const pages = await store.getPages(note.pageIds);
     const copies = pages.map((p) => ({ ...p, id: store.uid() }));
     const now = Date.now();
@@ -944,6 +1118,7 @@ export function setupHome(api) {
     };
     await store.saveNote(copy, copies.map((p) => ({ ...p, noteId: copy.id })));
     notes.push(copy);
+    if (quiet) return;
     render();
     toast('Notiz dupliziert');
   }

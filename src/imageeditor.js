@@ -16,6 +16,8 @@
 // Dunkelmodus von Samsung Internet nichts verfälschen.
 
 import { getBitmap, ensureLoaded, MAX_IMAGE } from './media.js';
+import { findSheet, brightQuad } from './sheetfind.js';
+import { confirmBox } from './dialog.js';
 
 const HANDLE_HIT = 34; // so nah (Bildschirm-Pixel) muss man einen Griff treffen
 const LOUPE = 116;     // Durchmesser der Lupe beim Ziehen einer Ecke
@@ -26,6 +28,7 @@ const ICON = {
   perspective: '<svg viewBox="0 0 24 24"><path d="M6 5.5 18.5 4 20 19.5 4 17.5z"/><circle cx="6" cy="5.5" r="1.6"/><circle cx="18.5" cy="4" r="1.6"/><circle cx="20" cy="19.5" r="1.6"/><circle cx="4" cy="17.5" r="1.6"/></svg>',
   auto: '<svg viewBox="0 0 24 24"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"/><path d="m12 8 1.2 2.8L16 12l-2.8 1.2L12 16l-1.2-2.8L8 12l2.8-1.2z"/></svg>',
   reset: '<svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/><path d="M12 8.5V12l2.5 1.5"/></svg>',
+  page: '<svg viewBox="0 0 24 24"><path d="M6.5 3h8l4 4v14h-12z"/><path d="M14.5 3v4h4"/><path d="M9 12h6M9 15.5h6"/></svg>',
 };
 
 const FILTERS = [
@@ -106,87 +109,34 @@ function convex(q) {
 }
 
 // ---------- Blatt automatisch finden ----------
-// Verkleinert das Bild, trennt hell (Papier) von dunkel (Tisch) und sucht die größte helle Fläche
-// um die Bildmitte. Ihre äußersten Punkte in den vier Diagonal-Richtungen sind die Ecken.
-function detectSheet(source, w, h) {
-  const k = Math.min(1, 320 / Math.max(w, h));
+// Bild auf gut 400 Pixel verkleinern und die Blattkanten suchen (siehe sheetfind.js).
+// Ergebnis: Ecken [TL, TR, BR, BL] in Pixeln von "source" – oder null.
+export function detectSheet(source, w, h) {
+  const k = Math.min(1, 420 / Math.max(w, h));
   const sw = Math.max(8, Math.round(w * k));
   const sh = Math.max(8, Math.round(h * k));
   const c = document.createElement('canvas');
   c.width = sw;
   c.height = sh;
   const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, sw, sh);
   const data = ctx.getImageData(0, 0, sw, sh).data;
-  const n = sw * sh;
-  const lum = new Float32Array(n);
-  const hist = new Array(256).fill(0);
-  for (let i = 0; i < n; i++) {
-    const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
-    // Papier ist hell UND ziemlich farblos -> Sättigung zieht etwas ab
-    const l = 0.299 * r + 0.587 * g + 0.114 * b - (Math.max(r, g, b) - Math.min(r, g, b)) * 0.35;
-    lum[i] = Math.max(0, Math.min(255, l));
-    hist[lum[i] | 0]++;
-  }
-  // Otsu: die Schwelle, die hell und dunkel am besten trennt
-  let sum = 0;
-  for (let i = 0; i < 256; i++) sum += i * hist[i];
-  let sumB = 0, wB = 0, best = 0, threshold = 128;
-  for (let t = 0; t < 256; t++) {
-    wB += hist[t];
-    if (!wB) continue;
-    const wF = n - wB;
-    if (!wF) break;
-    sumB += t * hist[t];
-    const mB = sumB / wB, mF = (sum - sumB) / wF;
-    const between = wB * wF * (mB - mF) ** 2;
-    if (between > best) {
-      best = between;
-      threshold = t;
-    }
-  }
-  const bright = new Uint8Array(n);
-  for (let i = 0; i < n; i++) bright[i] = lum[i] > threshold ? 1 : 0;
-  // Größte helle Fläche (bevorzugt die in der Mitte)
-  const label = new Int32Array(n).fill(-1);
-  let bestComp = null;
-  for (let start = 0; start < n; start++) {
-    if (!bright[start] || label[start] >= 0) continue;
-    const stack = [start];
-    label[start] = start;
-    let count = 0, cx = 0, cy = 0;
-    const pts = [];
-    while (stack.length) {
-      const i = stack.pop();
-      const x = i % sw, y = (i / sw) | 0;
-      count++;
-      cx += x;
-      cy += y;
-      pts.push(i);
-      const nb = [x > 0 ? i - 1 : -1, x < sw - 1 ? i + 1 : -1, y > 0 ? i - sw : -1, y < sh - 1 ? i + sw : -1];
-      for (const j of nb) {
-        if (j >= 0 && bright[j] && label[j] < 0) {
-          label[j] = start;
-          stack.push(j);
-        }
-      }
-    }
-    const dx = cx / count / sw - 0.5, dy = cy / count / sh - 0.5;
-    const score = count * (1 - Math.min(0.8, Math.hypot(dx, dy)));
-    if (!bestComp || score > bestComp.score) bestComp = { score, count, pts };
-  }
-  if (!bestComp || bestComp.count < n * 0.12 || bestComp.count > n * 0.985) return null;
-  let tl = null, tr = null, br = null, bl = null;
-  for (const i of bestComp.pts) {
-    const x = i % sw, y = (i / sw) | 0;
-    if (!tl || x + y < tl[0] + tl[1]) tl = [x, y];
-    if (!br || x + y > br[0] + br[1]) br = [x, y];
-    if (!tr || x - y > tr[0] - tr[1]) tr = [x, y];
-    if (!bl || x - y < bl[0] - bl[1]) bl = [x, y];
-  }
-  const quad = [tl, tr, br, bl].map(([x, y]) => [Math.min(w, Math.max(0, (x + 0.5) / k)), Math.min(h, Math.max(0, (y + 0.5) / k))]);
-  if (!convex(quad)) return null;
-  return quad;
+  c.width = c.height = 0;
+  const old = brightQuad(data, sw, sh);
+  const found = findSheet(data, sw, sh, { extra: old ? [old] : [] });
+  if (!found) return null;
+  // Fast das ganze Bild = nichts gefunden (das Foto IST schon das Blatt)
+  if (found.borders >= 3) return null;
+  // Ein klein wenig nach innen: sonst bleibt am Rand oft ein Streifen Tisch stehen
+  const cx = found.quad.reduce((t, p) => t + p[0], 0) / 4;
+  const cy = found.quad.reduce((t, p) => t + p[1], 0) / 4;
+  const inset = 0.006;
+  const quad = found.quad.map(([x, y]) => {
+    const ix = x + (cx - x) * inset * 2, iy = y + (cy - y) * inset * 2;
+    return [Math.min(w, Math.max(0, ix / k)), Math.min(h, Math.max(0, iy / k))];
+  });
+  return convex(quad) ? quad : null;
 }
 
 // ---------- Filter (auf ImageData) ----------
@@ -365,7 +315,10 @@ function drawRotated(ctx, source, sw, sh, r) {
 // onDone({ canvas, src, crop }) bekommt das fertige Bild und die Einstellungen zum Merken:
 //   src   { blobId, iw, ih, quad (Ecken im Original, 0..1), rot, filter }
 //   crop  Mitte des Ausschnitts im bisher gezeigten Bild (0..1) – damit das Bild an seinem Platz bleibt
-export async function openImageEditor({ item, onDone, toast }) {
+//   asPage  true: kommt vom Scannen ("Arbeitsblatt als Seite") – "Fertig" macht gleich eine Seite daraus
+//   preset  { quad (Ecken im Original, Pixel), filter } – z. B. vom Blattsuchmodus schon gefunden
+// onDone bekommt zusätzlich asPage: true, wenn das Blatt eine eigene Seite werden soll.
+export async function openImageEditor({ item, onDone, toast, preset = null, asPage = false, allowPage = true }) {
   const src = item.src || { blobId: item.blobId, iw: item.iw, ih: item.ih, quad: null, rot: 0, filter: 'none' };
   await ensureLoaded([src.blobId]);
   const source = getBitmap(src.blobId);
@@ -383,11 +336,13 @@ export async function openImageEditor({ item, onDone, toast }) {
     const [w, h] = dims();
     return [[0, 0], [w, 0], [w, h], [0, h]];
   };
-  let quad = src.quad
-    ? orderCorners(src.quad.map(([u, v]) => rotPoint([u * sw, v * sh], rot, sw, sh)))
-    : fullQuad();
-  let mode = src.quad && !isAxisRect(quad) ? 'perspective' : 'crop';
-  let filter = src.filter || 'none';
+  let quad = preset?.quad
+    ? orderCorners(preset.quad.map((pt) => pt.slice()))
+    : src.quad
+      ? orderCorners(src.quad.map(([u, v]) => rotPoint([u * sw, v * sh], rot, sw, sh)))
+      : fullQuad();
+  let mode = (preset?.quad || src.quad) && !isAxisRect(quad) ? 'perspective' : 'crop';
+  let filter = preset?.filter || src.filter || 'none';
 
   const root = document.createElement('div');
   root.className = 'img-editor';
@@ -395,7 +350,7 @@ export async function openImageEditor({ item, onDone, toast }) {
     <header class="ie-head">
       <button class="ie-text-btn" data-act="cancel">Abbrechen</button>
       <span class="ie-title">Bild bearbeiten</span>
-      <button class="ie-text-btn ie-done" data-act="done">Fertig</button>
+      <button class="ie-text-btn ie-done" data-act="done">${asPage ? 'Als Seite einfügen' : 'Fertig'}</button>
     </header>
     <div class="ie-stage"><canvas class="ie-canvas"></canvas><canvas class="ie-loupe" hidden></canvas></div>
     <div class="ie-hint"></div>
@@ -408,6 +363,7 @@ export async function openImageEditor({ item, onDone, toast }) {
         <button class="ie-btn" data-act="auto">${ICON.auto}<span>Blatt finden</span></button>
         <button class="ie-btn" data-act="rotate">${ICON.rotate}<span>Drehen</span></button>
         <button class="ie-btn" data-act="reset">${ICON.reset}<span>Zurücksetzen</span></button>
+        ${allowPage && !asPage ? `<button class="ie-btn" data-act="page">${ICON.page}<span>Als ganze Seite</span></button>` : ''}
       </div>
       <div class="ie-filters">
         ${FILTERS.map((f) => `<button data-filter="${f.id}"><canvas class="ie-thumb"></canvas><span>${f.name}</span></button>`).join('')}
@@ -728,15 +684,40 @@ export async function openImageEditor({ item, onDone, toast }) {
     void w;
   }
 
-  function auto() {
-    const found = detectSheet(rotated, rotated.width, rotated.height);
+  let searching = false;
+  async function auto() {
+    if (searching) return;
+    searching = true;
+    const before = hint.textContent;
+    hint.textContent = 'Blatt wird gesucht …';
+    root.classList.add('ie-searching');
+    await new Promise((r) => setTimeout(r, 30)); // erst den Hinweis zeigen, dann rechnen
+    let found = null;
+    try {
+      found = detectSheet(rotated, rotated.width, rotated.height);
+    } catch (err) {
+      console.error(err);
+    }
+    searching = false;
+    root.classList.remove('ie-searching');
+    if (!root.isConnected) return;
     if (!found) {
+      hint.textContent = before;
       toast?.('Kein Blatt erkannt – zieh die Ecken einfach selbst');
       return;
     }
     const kr = rotated.width / dims()[0];
     quad = orderCorners(found.map(([x, y]) => [x / kr, y / kr]));
     setMode('perspective');
+  }
+
+  async function asWholePage() {
+    const ok = await confirmBox({
+      title: 'Als ganze Seite nehmen?',
+      text: 'Bist du sicher? Das Arbeitsblatt wird eine eigene Seite in der Notiz – so groß wie ein Blatt, und du schreibst direkt darauf. Das Bild verschwindet dafür von seiner jetzigen Stelle.',
+      ok: 'Ja, als Seite',
+    });
+    if (ok) done(true);
   }
 
   function reset() {
@@ -780,14 +761,14 @@ export async function openImageEditor({ item, onDone, toast }) {
   }
 
   let working = false;
-  async function done() {
+  async function done(makePage = asPage) {
     if (working) return;
     working = true;
     root.classList.add('busy');
     await new Promise((r) => setTimeout(r, 30)); // "Einen Moment" anzeigen, dann rechnen
     try {
       const unchanged = rot === 0 && filter === 'none' && isAxisRect(quad) && quad[0][0] <= 0.5 && quad[0][1] <= 0.5 && quad[2][0] >= sw - 0.5 && quad[2][1] >= sh - 0.5;
-      if (unchanged && !item.src) {
+      if (unchanged && !item.src && !makePage) {
         close();
         return;
       }
@@ -806,7 +787,8 @@ export async function openImageEditor({ item, onDone, toast }) {
       await onDone({
         canvas: out,
         src: { blobId: src.blobId, iw: sw, ih: sh, quad: srcQuad, rot, filter },
-        reset: unchanged,
+        reset: unchanged && !makePage,
+        asPage: makePage,
         // Mitte des Ausschnitts im Original (0..1) – fürs erste Bearbeiten, damit das Bild an seinem Platz bleibt
         center: [ux / sw, uy / sh],
       });
@@ -829,6 +811,7 @@ export async function openImageEditor({ item, onDone, toast }) {
     if (d.act === 'rotate') rotate();
     if (d.act === 'auto') auto();
     if (d.act === 'reset') reset();
+    if (d.act === 'page') asWholePage();
     if (d.act === 'cancel') close();
     if (d.act === 'done') done();
   });
@@ -842,7 +825,11 @@ export async function openImageEditor({ item, onDone, toast }) {
   updateFilterButtons();
   updateThumbs();
   requestAnimationFrame(layout);
-  if (!src.quad) {
+  if (preset?.quad) {
+    hint.textContent = 'Blatt gefunden und gerade gerückt – passt eine Ecke nicht, zieh sie einfach hin';
+  } else if (preset) {
+    hint.textContent = 'Kein Blatt erkannt – zieh die vier Ecken auf die Ecken des Blatts';
+  } else if (!src.quad) {
     hint.textContent = 'Tipp: „Blatt finden“ setzt die Ecken bei einem fotografierten Arbeitsblatt automatisch';
   }
 }

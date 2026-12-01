@@ -5,7 +5,8 @@
 //   - Knöpfe und Werkzeuge, die du in "Werkzeugleiste anpassen" aus der Leiste genommen hast
 //   - "Werkzeugleiste anpassen" selbst
 //
-// api.sections()        -> [{ title, rows: [{ icon, label, hint, run, on, badge }] }]
+// api.sections()        -> [{ title, rows: [{ icon, label, hint, run, on, badge, toggle }] }]
+//                          toggle (true/false): Zeile ist ein Schalter, das Menü bleibt dabei offen
 // api.hiddenItems()     -> Knöpfe, die gerade nicht in der Leiste sind (siehe toolbarconfig.js)
 // api.customize()       -> Fenster "Werkzeugleiste anpassen" öffnen
 // api.closeOtherPopups()
@@ -27,7 +28,9 @@ export function setupMoreMenu(api) {
 
   function row(r) {
     const i = actions.push(r.run) - 1;
-    return `<button class="mm-row${r.on ? ' on' : ''}" data-i="${i}"${r.disabled ? ' disabled' : ''}>${r.icon || ''}<span>${esc(r.label)}${r.hint ? `<small>${esc(r.hint)}</small>` : ''}</span>${r.badge ? `<em class="mm-badge">${esc(r.badge)}</em>` : ''}</button>`;
+    // Schalter (an/aus): bleibt offen, damit man sieht, was jetzt eingestellt ist
+    const sw = r.toggle !== undefined;
+    return `<button class="mm-row${r.on ? ' on' : ''}${sw ? ' mm-toggle' : ''}" data-i="${i}"${sw ? ' data-keep role="switch" aria-checked="' + (r.toggle ? 'true' : 'false') + '"' : ''}${r.disabled ? ' disabled' : ''}>${r.icon || ''}<span>${esc(r.label)}${r.hint ? `<small>${esc(r.hint)}</small>` : ''}</span>${r.badge ? `<em class="mm-badge">${esc(r.badge)}</em>` : ''}${sw ? `<i class="mm-switch${r.toggle ? ' on' : ''}"></i>` : ''}</button>`;
   }
 
   function open() {
@@ -79,6 +82,14 @@ export function setupMoreMenu(api) {
     if (!b) return;
     if ('close' in b.dataset) return close();
     const run = actions[Number(b.dataset.i)];
+    if ('keep' in b.dataset) {
+      const scroll = popup.querySelector('.more-list')?.scrollTop || 0;
+      run?.();
+      open();
+      const list = popup.querySelector('.more-list');
+      if (list) list.scrollTop = scroll;
+      return;
+    }
     close();
     // Erst nach dem Schließen ausführen: ein Knopf aus der Leiste öffnet evtl. sein eigenes Menü
     if (run) setTimeout(run, 0);

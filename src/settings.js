@@ -1,4 +1,4 @@
-// settings.js – Fenster "Einstellungen" (Aussehen, Startseite, Stundenplan)
+// settings.js – Fenster "Einstellungen" (Aussehen, Startseite, Scannen, Finger, Stundenplan)
 // Alles wirkt sofort (siehe theme.js); "Fertig" schließt nur.
 
 import { openDialog, esc } from './dialog.js';
@@ -82,6 +82,27 @@ export function openSettings({ onChange } = {}) {
           <input type="checkbox" class="switch" data-st="fullTeacher" ${P.fullTeacher ? 'checked' : ''} /></label>
       </section>
       <section class="st-sec">
+        <h3>Arbeitsblätter scannen</h3>
+        <label class="switch-row st-row"><span><b>Blattsuchmodus</b><small>Nach „Foto aufnehmen“ sucht die App sofort das Blatt und rückt es gerade – die Ecken kannst du danach noch ziehen</small></span>
+          <input type="checkbox" class="switch" data-st="scanAuto" ${P.scanAuto ? 'checked' : ''} /></label>
+        <div class="st-row"><span><b>So sieht ein Scan aus</b><small>Gilt für gefundene Blätter (im Bearbeiten-Fenster änderbar)</small></span>
+          <div class="st-seg">${[
+            ['none', 'Original'],
+            ['scan', 'Scan'],
+            ['bw', 'Schwarzweiß'],
+          ]
+            .map(([k, l]) => `<button class="${(P.scanFilter || 'scan') === k ? 'on' : ''}" data-st="scanFilter" data-v="${k}">${l}</button>`)
+            .join('')}</div></div>
+        <p class="st-note st-tip">Ein Arbeitsblatt als eigene Seite: <b>⋮ → Arbeitsblatt scannen</b>, oder bei einem Bild <b>Bearbeiten → Als ganze Seite</b>.</p>
+      </section>
+      <section class="st-sec">
+        <h3>Finger</h3>
+        <label class="switch-row st-row"><span><b>Mit dem Finger zeichnen</b><small>Stift, Textmarker, Radierer und Formen auch mit dem Finger – scrollen dann mit zwei Fingern</small></span>
+          <input type="checkbox" class="switch" data-st="fingerDraw" ${P.fingerDraw ? 'checked' : ''} /></label>
+        <label class="switch-row st-row"><span><b>Mit dem Finger auswählen</b><small>Das Lasso auch mit dem Finger ziehen</small></span>
+          <input type="checkbox" class="switch" data-st="fingerSelect" ${P.fingerSelect ? 'checked' : ''} /></label>
+      </section>
+      <section class="st-sec">
         <h3>Stundenplan</h3>
         <label class="switch-row st-row"><span><b>A/B-Wochen</b><small>Manche Stunden nur in A- oder B-Wochen</small></span>
           <input type="checkbox" class="switch" data-st="ab" ${data.abWeeks ? 'checked' : ''} /></label>
@@ -117,7 +138,7 @@ export function openSettings({ onChange } = {}) {
         if (!b) return;
         const k = b.dataset.st;
         const v = b.dataset.v;
-        if (k === 'theme' || k === 'accent' || k === 'start') setPref(k, v);
+        if (k === 'theme' || k === 'accent' || k === 'start' || k === 'scanFilter') setPref(k, v);
         else if (k === 'week') tt.setThisWeek(v);
         else if (k === 'reset') resetPrefs();
         else return;
@@ -133,7 +154,7 @@ export function openSettings({ onChange } = {}) {
           tt.timetable().abWeeks = el.checked;
           tt.save();
           render(card);
-        } else if (k === 'breaks' || k === 'fullTeacher') setPref(k, el.checked);
+        } else if (['breaks', 'fullTeacher', 'scanAuto', 'fingerDraw', 'fingerSelect'].includes(k)) setPref(k, el.checked);
         changed(k);
       });
       card.addEventListener('input', (e) => {
