@@ -219,6 +219,13 @@ export function setupInput(canvas, app) {
     lastClient = [e.clientX, e.clientY];
     const id = e.pointerId;
 
+    // Der Stift hat Vorrang: Zeichnet gerade ein Finger (Einstellung), war das wohl die Hand
+    if (e.pointerType === 'pen' && fingerInk && e.type === 'pointerdown') {
+      if (fingerInk.phase === 'draw') app.endStroke();
+      ignored.add(fingerInk.id);
+      touches.delete(fingerInk.id);
+      fingerInk = null;
+    }
     // Der Stift hat Vorrang: Liegt schon ein "Finger" (= Handballen) auf, ignorieren wir ihn ab jetzt.
     if (e.pointerType === 'pen' && touches.size) {
       for (const fingerId of touches.keys()) ignored.add(fingerId);
@@ -384,9 +391,71 @@ export function setupInput(canvas, app) {
   let fingerTap = null;   // Finger aufgesetzt: wo und wann (für "Tippen" beim Text-Werkzeug)
   let lockAnchor = null;  // Scroll-Sperre: wo die Geste angefangen hat { cx, cy, engaged }
 
+  // ---------- Finger zeichnet / wählt aus (Einstellung, Standard aus) ----------
+  // Ein Finger, der aufsetzt, wartet kurz: Kommt gleich ein zweiter dazu, ist es Scrollen/Zoomen.
+  // Bewegt er sich vorher oder liegt er lange genug, ist es ein Strich (bzw. eine Lasso-Schlinge).
+  const FINGER_WAIT_MS = 90;
+  const FINGER_WAIT_MOVE = 9;
+  let fingerInk = null; // { id, phase: 'wait' | 'draw', t, x, y, pts }
+
+  function startFingerInk() {
+    const f = fingerInk;
+    f.phase = 'draw';
+    touches.delete(f.id); // zählt nicht mehr als Geste
+    app.startStroke(f.pts[0], 'touch');
+    if (f.pts.length > 1) app.extendStroke(f.pts.slice(1));
+  }
+
+  function handleFingerInk(e) {
+    const f = fingerInk;
+    const ended = e.type === 'pointerup' || e.type === 'pointercancel';
+    let events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    if (events.length === 0) events = [e];
+    if (f.phase === 'wait') {
+      if (e.type === 'pointermove') {
+        f.pts.push(...events.map(pagePoint));
+        touches.set(f.id, screenPos(e));
+        const moved = Math.hypot(e.clientX - f.x, e.clientY - f.y);
+        if (moved >= FINGER_WAIT_MOVE || e.timeStamp - f.t >= FINGER_WAIT_MS) startFingerInk();
+        return 'Finger (wartet)';
+      }
+      if (ended) {
+        // Kurz getippt: ein Punkt (bzw. beim Lasso: Auswahl aufheben/antippen)
+        if (e.type === 'pointerup') {
+          startFingerInk();
+          app.endStroke();
+        } else touches.delete(f.id);
+        fingerInk = null;
+        return 'Finger getippt';
+      }
+      return 'Finger (wartet)';
+    }
+    // phase 'draw'
+    if (e.type === 'pointermove' || e.type === 'pointerup') app.extendStroke(events.map(pagePoint));
+    if (ended) {
+      app.endStroke();
+      fingerInk = null;
+      return 'Finger zeichnet (fertig)';
+    }
+    return 'Finger zeichnet';
+  }
+
   function handleTouch(e) {
     const id = e.pointerId;
     const ended = e.type === 'pointerup' || e.type === 'pointercancel';
+
+    if (fingerInk) {
+      if (id === fingerInk.id) return handleFingerInk(e);
+      if (e.type === 'pointerdown') {
+        if (fingerInk.phase === 'wait') {
+          // Zweiter Finger kam schnell dazu: doch Scrollen/Zoomen (der erste liegt schon in touches)
+          fingerInk = null;
+        } else {
+          ignored.add(id); // während ein Finger zeichnet, zählen weitere Finger nicht
+          return 'Finger ignoriert (es wird gezeichnet)';
+        }
+      }
+    }
 
     // Sicherheitsnetz: Manche Tablets melden den Stift mit gedrücktem Knopf als "touch".
     // Setzt eine kleine Berührung genau dort auf, wo der Stift eben noch mit Knopf schwebte,
@@ -430,6 +499,16 @@ export function setupInput(canvas, app) {
         return 'Handballen ignoriert';
       }
       capture(id);
+      // Einstellung „Mit dem Finger zeichnen/auswählen“: erster Finger kann ein Strich werden
+      if (touches.size === 0 && !fingerInk && app.fingerInk?.() && !app.rulerHit?.(...screenPos(e))) {
+        touches.set(id, screenPos(e));
+        multiTouch = false;
+        flingSamples = [];
+        fingerTap = null;
+        rulerGesture = false;
+        fingerInk = { id, phase: 'wait', t: e.timeStamp, x: e.clientX, y: e.clientY, pts: [pagePoint(e)] };
+        return 'Finger (wartet: Strich oder Geste?)';
+      }
       touches.set(id, screenPos(e));
       lockAnchor = null; // neuer Finger -> Geste beginnt neu
       // Erster Finger auf dem Lineal/Geodreieck: diese Geste bewegt das Lineal, nicht die Seite

@@ -1,12 +1,13 @@
 // mediamenu.js – die Menüs "Einfügen" (Bild, Foto, PDF) und "Teilen" (PDF, Bild) oben rechts
 //
 // Die eigentliche Arbeit macht main.js über "api":
-//   api.insertImages(files)   api.insertPdf(file)   api.exportNote(kind, how)
+//   api.insertImages(files, { camera })   api.insertPdf(file)   api.exportNote(kind, how)   api.scanSheet()
 
 import { anchorRect } from './toolbarconfig.js';
 
 const ICON = {
   image: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17.5 5-4.5 4 3.5 2.5-2 4.5 3.5"/></svg>',
+  scan: '<svg viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M8.5 7.5h5l2 2v7h-7z"/><path d="M10.5 12.5h3M10.5 14.5h3"/></svg>',
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8.5a2 2 0 0 1 2-2h2l1.5-2h5L16 6.5h2a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   pdf: '<svg viewBox="0 0 24 24"><path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M14 3.5v5h5"/><path d="M8.6 17v-4.4h1.3a1.3 1.3 0 0 1 0 2.6H8.6M12.6 17v-4.4h.9a2.2 2.2 0 0 1 0 4.4zM16.4 12.6h-1.4V17M15 14.8h1.2" stroke-width="1.25"/></svg>',
   pages: '<svg viewBox="0 0 24 24"><rect x="7" y="3" width="12" height="15" rx="2"/><path d="M5 6.5V19a2 2 0 0 0 2 2h9.5"/></svg>',
@@ -36,7 +37,7 @@ export function setupMediaMenu(api) {
   const pdfInput = picker('application/pdf,.pdf');
 
   galleryInput.addEventListener('change', () => takeFiles(galleryInput, (files) => api.insertImages(files)));
-  cameraInput.addEventListener('change', () => takeFiles(cameraInput, (files) => api.insertImages(files)));
+  cameraInput.addEventListener('change', () => takeFiles(cameraInput, (files) => api.insertImages(files, { camera: true })));
   pdfInput.addEventListener('change', () => takeFiles(pdfInput, (files) => api.insertPdf(files[0])));
 
   function takeFiles(input, run) {
@@ -58,6 +59,7 @@ export function setupMediaMenu(api) {
       <div class="mm-list">
         ${row('gallery', ICON.image, 'Bild', 'Aus der Galerie oder den Dateien')}
         ${row('camera', ICON.camera, 'Foto aufnehmen', 'Tafel, Buchseite, Arbeitsblatt …')}
+        ${row('scan', ICON.scan, 'Arbeitsblatt scannen', 'Blatt finden, gerade rücken, als eigene Seite')}
         ${row('pdf', ICON.pdf, 'PDF', 'Seiten nach dieser Seite einfügen und darauf schreiben')}
       </div>`;
     show('insert', insertBtn);
@@ -111,6 +113,7 @@ export function setupMediaMenu(api) {
     close();
     if (act === 'gallery') galleryInput.click();
     else if (act === 'camera') cameraInput.click();
+    else if (act === 'scan') api.scanSheet();
     else if (act === 'pdf') pdfInput.click();
     else if (act === 'pdf-all') api.exportNote('pdf', 'all');
     else if (act === 'pdf-page') api.exportNote('pdf', 'page');

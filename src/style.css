@@ -3866,6 +3866,16 @@ html.text-editing .topbar .tools {
 }
 .ie-btn:active,
 .ie-seg button:active { background: rgba(255, 255, 255, 0.1); }
+/* "Als ganze Seite" etwas hervorheben */
+.ie-btn[data-act='page'] {
+  color: #b9c6ff;
+}
+.img-editor.ie-searching .ie-hint {
+  color: #b9c6ff;
+}
+.img-editor.ie-searching [data-act='auto'] {
+  opacity: 0.6;
+}
 .ie-row {
   display: flex;
   flex-wrap: wrap;
@@ -8862,4 +8872,174 @@ html.in-pane.pane-R.drop-edge body::after {
 .mh-fn-note {
   margin: 8px 0 4px;
   font-size: 14px;
+}
+
+/* ======================================================================
+   Startseite: Mehrfachauswahl (lange drücken oder ☑ oben)
+   ====================================================================== */
+.selecting .h-head {
+  display: none;
+}
+.selecting .h-fab {
+  display: none;
+}
+.h-selbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: calc(12px + env(safe-area-inset-top)) 20px 6px 24px;
+  padding: 6px 8px 6px 6px;
+  border-radius: 20px;
+  background: var(--accent-soft);
+  color: var(--text);
+  animation: tb-in-sel 0.16s ease-out;
+}
+@keyframes tb-in-sel {
+  from { opacity: 0; transform: translateY(-6px); }
+}
+.h-selbar svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.h-selcount {
+  display: grid;
+  line-height: 1.2;
+  margin: 0 6px 0 2px;
+  white-space: nowrap;
+}
+.h-selcount b {
+  font-size: 17px;
+  font-weight: 700;
+}
+.h-selcount small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.h-selgap {
+  flex: 1;
+}
+.h-selall,
+.h-selbtn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 14px 0 11px;
+  border: none;
+  border-radius: 999px;
+  background: var(--bar);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.h-selall.on {
+  background: var(--accent);
+  box-shadow: none;
+  color: #fff;
+}
+.h-selbtn.danger {
+  color: #e03131;
+}
+.h-selbtn:disabled {
+  opacity: 0.45;
+}
+.h-selbtn:active,
+.h-selall:active {
+  filter: brightness(0.94);
+}
+/* Häkchen-Kreis auf jedem Kärtchen */
+.selecting .n-card .n-thumb::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: 9px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: inset 0 0 0 2px rgba(80, 90, 110, 0.55), 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+.selecting .n-card.picked .n-thumb::after {
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m7 12.5 3.2 3.2L17 9' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 20px no-repeat;
+  box-shadow: 0 0 0 2px var(--accent), 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.selecting .n-card.picked .n-thumb {
+  box-shadow: 0 0 0 3px var(--accent), 0 10px 24px rgba(20, 30, 60, 0.12);
+  transform: scale(0.97);
+}
+.selecting .n-row.picked {
+  background: var(--accent-soft);
+}
+.selecting .n-row .n-thumb::after {
+  left: 4px;
+  top: 4px;
+  width: 20px;
+  height: 20px;
+}
+.selecting .n-row.picked .n-thumb::after {
+  background-size: 16px;
+}
+.selecting .n-more {
+  visibility: hidden;
+}
+/* Hochkant: Knöpfe nur mit Symbol */
+@media (max-width: 900px) {
+  .h-selbar {
+    margin: calc(10px + env(safe-area-inset-top)) 12px 6px;
+  }
+  .h-selbtn span {
+    display: none;
+  }
+  .h-selbtn {
+    width: 42px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* ⋮-Menü: Schalter (an/aus) */
+.mm-toggle {
+  position: relative;
+}
+.mm-switch {
+  flex-shrink: 0;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  margin-left: auto;
+  border-radius: 999px;
+  background: var(--chip-strong, rgba(120, 130, 150, 0.35));
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background 0.15s;
+}
+.mm-switch::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s;
+}
+.mm-switch.on {
+  background: var(--accent);
+  box-shadow: none;
+}
+.mm-switch.on::after {
+  transform: translateX(16px);
+}
+.st-tip {
+  margin-top: 4px;
 }

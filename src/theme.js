@@ -8,6 +8,8 @@
 //   sections: { now, day, subjects, week } – welche Teile die Startseite "Heute" zeigt
 //   fullTeacher: Lehrkräfte mit vollem Namen (statt Kürzel)
 //   breaks:   Pausen im Tagesplan anzeigen
+//   scanAuto, scanFilter: Blattsuchmodus beim Fotografieren (siehe imageeditor.js / sheetfind.js)
+//   fingerDraw, fingerSelect: der Finger zeichnet / wählt aus (sonst scrollt er nur)
 //
 // Dunkel/Hell: html[data-theme] = 'light' | 'dark' (bei 'auto' fehlt es, dann gilt das Tablet).
 
@@ -30,6 +32,10 @@ const DEFAULTS = {
   sections: { now: true, day: true, subjects: true, week: true },
   fullTeacher: true,
   breaks: true,
+  scanAuto: true,       // Blattsuchmodus: nach „Foto aufnehmen“ gleich das Blatt suchen
+  scanFilter: 'scan',   // so sieht ein gefundenes Blatt aus: 'none' | 'scan' | 'bw'
+  fingerDraw: false,    // mit dem Finger zeichnen (sonst nur S Pen)
+  fingerSelect: false,  // mit dem Finger das Lasso ziehen
 };
 
 let prefs = load();
