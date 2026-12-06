@@ -140,65 +140,223 @@ export function detectSheet(source, w, h) {
 }
 
 // ---------- Filter (auf ImageData) ----------
-function applyFilter(canvas, filter) {
-  if (filter === 'none') return;
-  const w = canvas.width, h = canvas.height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  // Hintergrund schätzen: stark verkleinert und weichgezeichnet (Schrift verschwindet, Schatten bleiben)
-  const bw = Math.max(4, Math.round(w / 28)), bh = Math.max(4, Math.round(h / 28));
-  const small = document.createElement('canvas');
-  small.width = bw;
-  small.height = bh;
-  const sctx = small.getContext('2d');
-  sctx.imageSmoothingQuality = 'high';
-  sctx.drawImage(canvas, 0, 0, bw, bh);
-  // Dunkle Stellen (Schrift) aus dem Hintergrund entfernen: Maximum der Nachbarn nehmen
-  const sd = sctx.getImageData(0, 0, bw, bh);
-  const src = sd.data.slice();
-  for (let y = 0; y < bh; y++) {
-    for (let x = 0; x < bw; x++) {
-      const o = (y * bw + x) * 4;
-      for (let ch = 0; ch < 3; ch++) {
-        let m = 0;
-        for (let yy = Math.max(0, y - 1); yy <= Math.min(bh - 1, y + 1); yy++) {
-          for (let xx = Math.max(0, x - 1); xx <= Math.min(bw - 1, x + 1); xx++) m = Math.max(m, src[(yy * bw + xx) * 4 + ch]);
+// Scan und Schwarzweiß: Erst wird geschätzt, wie hell das PAPIER an jeder Stelle ist (Schatten vom
+// Handy, Licht von der Seite). Jeder Bildpunkt wird dann durch diese Papierhelligkeit geteilt – das
+// Papier wird weiß, Schatten verschwinden. Wichtig: Bilder, Fotos und dichte Schrift auf dem Blatt
+// zählen NICHT als Papier, sonst würden sie mit weggerechnet und fast weiß (so war es bis Dez. 2026).
+
+// Papierhelligkeit pro Rasterfeld -> { gw, gh, cell, R, G, B } (Werte 0..255)
+function paperField(D, w, h) {
+  const cell = Math.max(10, Math.round(Math.max(w, h) / 48));
+  const gw = Math.ceil(w / cell), gh = Math.ceil(h / cell);
+  const n = gw * gh;
+  const R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
+  const L = new Float32Array(n);
+  const hist = new Uint32Array(256);
+  const step = cell >= 24 ? 2 : 1;
+  for (let gy = 0; gy < gh; gy++) {
+    const y0 = gy * cell, y1 = Math.min(h, y0 + cell);
+    for (let gx = 0; gx < gw; gx++) {
+      const x0 = gx * cell, x1 = Math.min(w, x0 + cell);
+      hist.fill(0);
+      let count = 0;
+      for (let y = y0; y < y1; y += step) {
+        for (let x = x0, o = (y * w + x0) * 4; x < x1; x += step, o += 4 * step) {
+          hist[(D[o] * 77 + D[o + 1] * 150 + D[o + 2] * 29) >> 8]++;
+          count++;
         }
-        sd.data[o + ch] = m;
+      }
+      // Die hellsten 12 % = Papier (auch wenn viel Schrift im Feld ist)
+      let acc = 0, t = 255;
+      for (let v = 255; v >= 0; v--) {
+        acc += hist[v];
+        if (acc >= count * 0.12) { t = v; break; }
+      }
+      let sr = 0, sg = 0, sb = 0, k = 0;
+      for (let y = y0; y < y1; y += step) {
+        for (let x = x0, o = (y * w + x0) * 4; x < x1; x += step, o += 4 * step) {
+          if (((D[o] * 77 + D[o + 1] * 150 + D[o + 2] * 29) >> 8) >= t) {
+            sr += D[o]; sg += D[o + 1]; sb += D[o + 2]; k++;
+          }
+        }
+      }
+      const i = gy * gw + gx;
+      R[i] = sr / Math.max(1, k); G[i] = sg / Math.max(1, k); B[i] = sb / Math.max(1, k);
+      L[i] = 0.299 * R[i] + 0.587 * G[i] + 0.114 * B[i];
+    }
+  }
+
+  // Wie wäre das Licht, wenn es überall nur Papier gäbe? Glatte Fläche (2. Grades) durch die Felder,
+  // dunkle Ausreißer (Fotos, Tabellen, Tisch am Rand) werden dabei Schritt für Schritt ignoriert.
+  const X = new Float32Array(n), Y = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    X[i] = ((i % gw) + 0.5) / gw * 2 - 1;
+    Y[i] = (Math.floor(i / gw) + 0.5) / gh * 2 - 1;
+  }
+  const sorted = Array.from(L).sort((a, b) => a - b);
+  const top = sorted[Math.floor(n * 0.8)] || 255;
+  let wgt = Array.from(L, (l) => (l > top * 0.6 ? 1 : 0));
+  let fit = new Float32Array(n).fill(top);
+  for (let it = 0; it < 5; it++) {
+    const coef = fitQuadratic(X, Y, L, wgt);
+    if (!coef) break;
+    for (let i = 0; i < n; i++) {
+      const x = X[i], y = Y[i];
+      fit[i] = Math.max(1, coef[0] + coef[1] * x + coef[2] * y + coef[3] * x * x + coef[4] * x * y + coef[5] * y * y);
+    }
+    wgt = Array.from(L, (l, i) => (l > fit[i] * 0.86 && l < fit[i] * 1.2 ? 1 : 0));
+  }
+
+  // Papier-Feld = nah an der glatten Fläche. Was deutlich dunkler ist (Foto, graue Kästen, Tisch),
+  // bleibt wie es ist – lieber ein Rest Schatten als ein ausgebleichtes Bild.
+  const ok = new Uint8Array(n);
+  for (let i = 0; i < n; i++) ok[i] = L[i] >= fit[i] * 0.84 ? 1 : 0;
+  // Lücken (Fotos …) von den Papier-Feldern ringsum her auffüllen
+  let okCount = 0, ratio = 0;
+  for (let i = 0; i < n; i++) if (ok[i]) { okCount++; ratio += L[i] / fit[i]; }
+  ratio = okCount ? ratio / okCount : 1;
+  const tint = [0, 0, 0];
+  for (let i = 0; i < n; i++) if (ok[i]) { tint[0] += R[i] / L[i]; tint[1] += G[i] / L[i]; tint[2] += B[i] / L[i]; }
+  for (let c = 0; c < 3; c++) tint[c] = okCount ? tint[c] / okCount : 1;
+  for (let i = 0; i < n; i++) {
+    if (ok[i]) continue;
+    const l = fit[i] * ratio;
+    R[i] = l * tint[0]; G[i] = l * tint[1]; B[i] = l * tint[2];
+  }
+  if (okCount && okCount < n) {
+    for (let it = 0; it < gw + gh; it++) {
+      let change = 0;
+      for (let i = 0; i < n; i++) {
+        if (ok[i]) continue;
+        const x = i % gw, y = (i / gw) | 0;
+        let sr = 0, sg = 0, sb = 0, k = 0;
+        if (x > 0) { sr += R[i - 1]; sg += G[i - 1]; sb += B[i - 1]; k++; }
+        if (x < gw - 1) { sr += R[i + 1]; sg += G[i + 1]; sb += B[i + 1]; k++; }
+        if (y > 0) { sr += R[i - gw]; sg += G[i - gw]; sb += B[i - gw]; k++; }
+        if (y < gh - 1) { sr += R[i + gw]; sg += G[i + gw]; sb += B[i + gw]; k++; }
+        const nr = sr / k;
+        change = Math.max(change, Math.abs(nr - R[i]));
+        R[i] = nr; G[i] = sg / k; B[i] = sb / k;
+      }
+      if (change < 0.5) break;
+    }
+  }
+  // Leicht glätten (keine Kanten zwischen den Feldern)
+  for (const A of [R, G, B]) {
+    for (let pass = 0; pass < 2; pass++) {
+      const C = A.slice();
+      for (let y = 0; y < gh; y++) {
+        for (let x = 0; x < gw; x++) {
+          let s = 0, k = 0;
+          for (let yy = Math.max(0, y - 1); yy <= Math.min(gh - 1, y + 1); yy++) {
+            for (let xx = Math.max(0, x - 1); xx <= Math.min(gw - 1, x + 1); xx++) { s += C[yy * gw + xx]; k++; }
+          }
+          A[y * gw + x] = s / k;
+        }
       }
     }
   }
-  sctx.putImageData(sd, 0, 0);
-  const bg = document.createElement('canvas');
-  bg.width = w;
-  bg.height = h;
-  const bctx = bg.getContext('2d', { willReadFrequently: true });
-  bctx.imageSmoothingQuality = 'high';
-  bctx.drawImage(small, 0, 0, w, h);
-  const B = bctx.getImageData(0, 0, w, h).data;
+  return { gw, gh, cell, R, G, B };
+}
+
+// Gewichtete kleinste Quadrate: l ≈ a + b·x + c·y + d·x² + e·x·y + f·y²
+function fitQuadratic(X, Y, L, wgt) {
+  const M = Array.from({ length: 6 }, () => new Float64Array(7));
+  let used = 0;
+  for (let i = 0; i < L.length; i++) {
+    if (!wgt[i]) continue;
+    used++;
+    const x = X[i], y = Y[i];
+    const f = [1, x, y, x * x, x * y, y * y];
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < 6; c++) M[r][c] += f[r] * f[c];
+      M[r][6] += f[r] * L[i];
+    }
+  }
+  if (used < 12) return null;
+  for (let r = 0; r < 6; r++) M[r][r] += 1e-6;
+  for (let c = 0; c < 6; c++) {
+    let p = c;
+    for (let r = c + 1; r < 6; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]];
+    if (Math.abs(M[c][c]) < 1e-9) return null;
+    for (let r = 0; r < 6; r++) {
+      if (r === c) continue;
+      const k = M[r][c] / M[c][c];
+      for (let j = c; j < 7; j++) M[r][j] -= k * M[c][j];
+    }
+  }
+  return M.map((row, i) => row[6] / row[i]);
+}
+
+export function applyFilter(canvas, filter) {
+  if (filter === 'none') return;
+  const w = canvas.width, h = canvas.height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const img = ctx.getImageData(0, 0, w, h);
   const D = img.data;
-  for (let i = 0; i < D.length; i += 4) {
-    let r = Math.min(255, (D[i] * 255) / Math.max(40, B[i]));
-    let g = Math.min(255, (D[i + 1] * 255) / Math.max(40, B[i + 1]));
-    let b = Math.min(255, (D[i + 2] * 255) / Math.max(40, B[i + 2]));
-    if (filter === 'bw') {
-      const l = 0.299 * r + 0.587 * g + 0.114 * b;
-      const v = l > 205 ? 255 : l < 125 ? Math.max(0, l - 60) : ((l - 125) / 80) * 255;
-      r = g = b = v;
-    } else {
-      // Scan: Kontrast hoch, fast weißes Papier ganz weiß
-      const s = (c) => Math.max(0, Math.min(255, (c - 28) * 1.22));
-      r = s(r);
-      g = s(g);
-      b = s(b);
-      if (r > 238 && g > 238 && b > 238) r = g = b = 255;
+  const { gw, gh, cell, R, G, B } = paperField(D, w, h);
+  // Papierhelligkeit an der Stelle (x, y): zwischen den Feldmitten weich übergehen
+  const paperAt = (x, y, out) => {
+    const fy = Math.min(gh - 1, Math.max(0, (y + 0.5) / cell - 0.5));
+    const y0 = Math.floor(fy), y1 = Math.min(gh - 1, y0 + 1), ty = fy - y0;
+    const fx = Math.min(gw - 1, Math.max(0, (x + 0.5) / cell - 0.5));
+    const x0 = Math.floor(fx), x1 = Math.min(gw - 1, x0 + 1), tx = fx - x0;
+    const a = y0 * gw + x0, b = y0 * gw + x1, c = y1 * gw + x0, d = y1 * gw + x1;
+    const lerp = (A) => Math.max(30, (A[a] + (A[b] - A[a]) * tx) * (1 - ty) + (A[c] + (A[d] - A[c]) * tx) * ty);
+    out[0] = lerp(R);
+    out[1] = lerp(G);
+    out[2] = lerp(B);
+    return out;
+  };
+  // Schwarzpunkt: so dunkel wie die dunkelste Schrift (auf Kopien oft nur dunkelgrau) -> wird schwarz
+  const bw = filter === 'bw';
+  const hist = new Uint32Array(320);
+  const pb = [0, 0, 0];
+  let samples = 0;
+  for (let y = 1; y < h; y += 4) {
+    for (let x = 1; x < w; x += 4) {
+      paperAt(x, y, pb);
+      const o = (y * w + x) * 4;
+      const l = 0.299 * (D[o] * 255) / pb[0] + 0.587 * (D[o + 1] * 255) / pb[1] + 0.114 * (D[o + 2] * 255) / pb[2];
+      hist[Math.min(319, Math.round(l))]++;
+      samples++;
     }
-    D[i] = r;
-    D[i + 1] = g;
-    D[i + 2] = b;
+  }
+  let ink = 0;
+  for (let v = 0, acc = 0; v < 320; v++) {
+    acc += hist[v];
+    if (acc >= samples * 0.004) { ink = v; break; }
+  }
+  // Tonkurve: Papier weiß, Schrift schwarz – Grautöne dazwischen (Fotos!) bleiben Grautöne
+  const lo = Math.max(8, Math.min(bw ? 85 : 75, ink + (bw ? 8 : 0)));
+  const hi = bw ? 232 : 238, gamma = bw ? 1.3 : 1.2;
+  const curve = new Uint8ClampedArray(512);
+  // Index = Helligkeit · 1.6 (mehr Stufen; ein Punkt kann etwas heller sein als sein Papier)
+  for (let v = 0; v < 512; v++) curve[v] = 255 * Math.pow(Math.min(1, Math.max(0, (v / 1.6 - lo) / (hi - lo))), gamma);
+  const rowR = new Float32Array(w), rowG = new Float32Array(w), rowB = new Float32Array(w);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      paperAt(x, y, pb);
+      rowR[x] = pb[0];
+      rowG[x] = pb[1];
+      rowB[x] = pb[2];
+    }
+    for (let x = 0, o = y * w * 4; x < w; x++, o += 4) {
+      const r = Math.min(511, (D[o] * 408) / rowR[x]); // 408 = 255 · 1.6
+      const g = Math.min(511, (D[o + 1] * 408) / rowG[x]);
+      const b = Math.min(511, (D[o + 2] * 408) / rowB[x]);
+      if (bw) {
+        const v = curve[Math.round(0.299 * r + 0.587 * g + 0.114 * b)];
+        D[o] = D[o + 1] = D[o + 2] = v;
+      } else {
+        D[o] = curve[r | 0];
+        D[o + 1] = curve[g | 0];
+        D[o + 2] = curve[b | 0];
+      }
+    }
   }
   ctx.putImageData(img, 0, 0);
-  bg.width = bg.height = 0;
 }
 
 // ---------- Ergebnis berechnen ----------
@@ -315,7 +473,8 @@ function drawRotated(ctx, source, sw, sh, r) {
 // onDone({ canvas, src, crop }) bekommt das fertige Bild und die Einstellungen zum Merken:
 //   src   { blobId, iw, ih, quad (Ecken im Original, 0..1), rot, filter }
 //   crop  Mitte des Ausschnitts im bisher gezeigten Bild (0..1) – damit das Bild an seinem Platz bleibt
-//   asPage  true: kommt vom Scannen ("Arbeitsblatt als Seite") – "Fertig" macht gleich eine Seite daraus
+//   asPage  true: kommt vom Scannen ("Arbeitsblatt scannen") – das Bild liegt noch nirgends;
+//           oben stehen dann "Als Bild" und "Ganze Seite" (bei preset auch, dort mit "Bist du sicher?")
 //   preset  { quad (Ecken im Original, Pixel), filter } – z. B. vom Blattsuchmodus schon gefunden
 // onDone bekommt zusätzlich asPage: true, wenn das Blatt eine eigene Seite werden soll.
 export async function openImageEditor({ item, onDone, toast, preset = null, asPage = false, allowPage = true }) {
@@ -344,13 +503,17 @@ export async function openImageEditor({ item, onDone, toast, preset = null, asPa
   let mode = (preset?.quad || src.quad) && !isAxisRect(quad) ? 'perspective' : 'crop';
   let filter = preset?.filter || src.filter || 'none';
 
+  // Gerade gescannt (⋮ „Arbeitsblatt scannen“ oder Blattsuchmodus): oben zwei Knöpfe – als Bild oder als ganze Seite
+  const scanned = asPage || (!!preset && allowPage);
   const root = document.createElement('div');
   root.className = 'img-editor';
   root.innerHTML = `
     <header class="ie-head">
       <button class="ie-text-btn" data-act="cancel">Abbrechen</button>
       <span class="ie-title">Bild bearbeiten</span>
-      <button class="ie-text-btn ie-done" data-act="done">${asPage ? 'Als Seite einfügen' : 'Fertig'}</button>
+      ${scanned
+        ? `<span class="ie-choice"><button class="ie-text-btn ie-alt" data-act="as-image">Als Bild</button><button class="ie-text-btn ie-done" data-act="as-page">Ganze Seite</button></span>`
+        : `<button class="ie-text-btn ie-done" data-act="done">Fertig</button>`}
     </header>
     <div class="ie-stage"><canvas class="ie-canvas"></canvas><canvas class="ie-loupe" hidden></canvas></div>
     <div class="ie-hint"></div>
@@ -363,7 +526,7 @@ export async function openImageEditor({ item, onDone, toast, preset = null, asPa
         <button class="ie-btn" data-act="auto">${ICON.auto}<span>Blatt finden</span></button>
         <button class="ie-btn" data-act="rotate">${ICON.rotate}<span>Drehen</span></button>
         <button class="ie-btn" data-act="reset">${ICON.reset}<span>Zurücksetzen</span></button>
-        ${allowPage && !asPage ? `<button class="ie-btn" data-act="page">${ICON.page}<span>Als ganze Seite</span></button>` : ''}
+        ${allowPage && !scanned ? `<button class="ie-btn" data-act="page">${ICON.page}<span>Als ganze Seite</span></button>` : ''}
       </div>
       <div class="ie-filters">
         ${FILTERS.map((f) => `<button data-filter="${f.id}"><canvas class="ie-thumb"></canvas><span>${f.name}</span></button>`).join('')}
@@ -768,7 +931,7 @@ export async function openImageEditor({ item, onDone, toast, preset = null, asPa
     await new Promise((r) => setTimeout(r, 30)); // "Einen Moment" anzeigen, dann rechnen
     try {
       const unchanged = rot === 0 && filter === 'none' && isAxisRect(quad) && quad[0][0] <= 0.5 && quad[0][1] <= 0.5 && quad[2][0] >= sw - 0.5 && quad[2][1] >= sh - 0.5;
-      if (unchanged && !item.src && !makePage) {
+      if (unchanged && !item.src && !makePage && !asPage) {
         close();
         return;
       }
@@ -812,6 +975,8 @@ export async function openImageEditor({ item, onDone, toast, preset = null, asPa
     if (d.act === 'auto') auto();
     if (d.act === 'reset') reset();
     if (d.act === 'page') asWholePage();
+    if (d.act === 'as-image') done(false);
+    if (d.act === 'as-page') (asPage ? done(true) : asWholePage());
     if (d.act === 'cancel') close();
     if (d.act === 'done') done();
   });

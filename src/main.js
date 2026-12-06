@@ -22,7 +22,7 @@ import { setupHome } from './home.js';
 import { askText, toast, progressBox, chooseAction } from './dialog.js';
 import { setupLasso } from './lasso.js';
 import { recognizeShape, shapeFromDrag, densify, transformShape, FILL_MODES, fillable, fitsShape } from './shapes.js';
-import { prepareImage, createImageItem, placeMatrix, remember, canvasBlob, onMediaLoaded, ensureLoaded, imageIdsOf, fileIdsOf, mediaSettings, pageDark, getBitmap } from './media.js';
+import { prepareImage, createImageItem, placeMatrix, remember, canvasBlob, onMediaLoaded, ensureLoaded, imageIdsOf, fileIdsOf, mediaSettings, pageDark, getBitmap, bgRect } from './media.js';
 import { importPdf, scheduleSharp } from './pdfdoc.js';
 import { exportPdf, exportImage, renderPage, fileName, canShareFile, shareFile, downloadFile } from './export.js';
 import { setupMediaMenu } from './mediamenu.js';
@@ -1061,7 +1061,39 @@ function afterViewChange() {
   zoomButton.textContent = `${Math.round((view.scale / view.fitScale) * 100)} %`;
   pages?.onViewChange();
   contents?.updateCurrent();
+  placeScanChip();
   scheduleSession();
+}
+
+// Knopf „Als Bild“ neben einem gescannten Arbeitsblatt (ganze Seite): macht es wieder zu einem normalen Bild
+const scanChip = document.createElement('button');
+scanChip.className = 'scan-chip';
+scanChip.hidden = true;
+scanChip.title = 'Arbeitsblatt wieder als normales Bild nehmen';
+scanChip.innerHTML = '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17.5 5-4.5 4 3.5 2.5-2 4.5 3.5"/></svg><span>Als Bild</span>';
+stage.appendChild(scanChip);
+scanChip.addEventListener('click', () => scanPageToImage(Number(scanChip.dataset.i)));
+function placeScanChip() {
+  const i = note && doc.count ? currentIndex() : -1;
+  const page = i >= 0 ? doc.pages[i] : null;
+  if (!page?.bg?.scan) {
+    scanChip.hidden = true;
+    return;
+  }
+  scanChip.hidden = false;
+  scanChip.dataset.i = i;
+  const top = doc.top(i);
+  const [x0, y0] = view.toScreen(0, top);
+  const [x1, y1] = view.toScreen(PAGE_WIDTH, top + PAGE_HEIGHT);
+  const w = scanChip.offsetWidth || 110;
+  const h = scanChip.offsetHeight || 40;
+  // Rechts neben der Seite, wenn dort Platz ist – sonst innen in die obere rechte Ecke
+  const outside = view.width - x1 >= w + 16;
+  const x = outside ? x1 + 10 : Math.min(view.width - 8, x1) - w - 10;
+  const y = Math.max(10, Math.min(y1 - h - 10, y0 + 10));
+  scanChip.classList.toggle('inside', !outside);
+  scanChip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  void x0;
 }
 
 const input = setupInput(canvas, app);
@@ -1187,16 +1219,9 @@ claudeMenu = setupClaudeMenu({
   },
 });
 
-// Bilder einfügen: mittig in den sichtbaren Teil der aktuellen Seite (oder an Stelle "at" = Dokument-Punkt)
-async function insertImages(files, at = null, { camera = false } = {}) {
-  if (!note) return;
-  const images = files.filter((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|heic|avif)$/i.test(f.name));
-  if (!images.length) return toast('Das ist kein Bild');
-  textEditor.finish();
-  const index = at ? doc.indexAt(at[1]) : currentIndex();
-  const page = doc.pages[index];
+// Sichtbarer Teil der Seite "index" (Seiten-Koordinaten) – oder die ganze Seite, wenn kaum etwas zu sehen ist
+function visibleArea(index) {
   const top = doc.top(index);
-  // Sichtbarer Teil der Seite (Seiten-Koordinaten)
   const [vx0, vy0] = view.toPage(0, 0);
   const [vx1, vy1] = view.toPage(view.width, view.height);
   const vis = {
@@ -1206,6 +1231,19 @@ async function insertImages(files, at = null, { camera = false } = {}) {
     y1: Math.min(PAGE_HEIGHT, vy1 - top),
   };
   if (vis.x1 - vis.x0 < 100 || vis.y1 - vis.y0 < 100) Object.assign(vis, { x0: 0, y0: 0, x1: PAGE_WIDTH, y1: PAGE_HEIGHT });
+  return vis;
+}
+
+// Bilder einfügen: mittig in den sichtbaren Teil der aktuellen Seite (oder an Stelle "at" = Dokument-Punkt)
+async function insertImages(files, at = null, { camera = false } = {}) {
+  if (!note) return;
+  const images = files.filter((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|heic|avif)$/i.test(f.name));
+  if (!images.length) return toast('Das ist kein Bild');
+  textEditor.finish();
+  const index = at ? doc.indexAt(at[1]) : currentIndex();
+  const page = doc.pages[index];
+  const top = doc.top(index);
+  const vis = visibleArea(index);
   let cx = at ? at[0] : (vis.x0 + vis.x1) / 2;
   let cy = at ? at[1] - top : (vis.y0 + vis.y1) / 2;
 
@@ -1270,7 +1308,7 @@ function findSheetOf(item) {
 // Das fertige, gerade gerückte Blatt wird der Hintergrund einer neuen Seite – wie bei einer PDF.
 // origin = { page, item }: das Bild, aus dem es gemacht wurde (verschwindet dafür von dort).
 // Alles zusammen ist EIN Schritt zum Rückgängigmachen.
-async function scanToPage(canvas, origin = null) {
+async function scanToPage(canvas, origin = null, src = null) {
   if (!note) return;
   const blob = await canvasBlob(canvas, 'image/webp', 0.92);
   const blobId = store.uid();
@@ -1285,6 +1323,7 @@ async function scanToPage(canvas, origin = null) {
   if (Math.abs(ratio - a4) / a4 < 0.1) bh = bw * a4;
   else if (Math.abs(1 / ratio - a4) / a4 < 0.1) bw = bh * a4;
   const bg = { blobId, w: bw, h: bh, scan: true };
+  if (src) bg.src = src; // Foto + Einstellungen – damit es später wieder ein (bearbeitbares) Bild werden kann
   if (bitmap) canvas.width = canvas.height = 0;
   if (!note) return;
   textEditor.finish();
@@ -1377,8 +1416,73 @@ async function scanFile(file) {
     toast,
     asPage: true,
     preset: { quad, filter: quad ? getPrefs().scanFilter || 'scan' : 'none' },
-    onDone: ({ canvas }) => scanToPage(canvas),
+    onDone: ({ canvas, src, reset, asPage }) => (asPage ? scanToPage(canvas, null, src) : scanAsImage(item, { canvas, src, reset })),
   });
+}
+
+// „Als Bild“ nach dem Scannen: ganz normal als Bild auf die aktuelle Seite (wie „Foto aufnehmen“)
+async function scanAsImage(original, { canvas, src, reset }) {
+  if (!note) return;
+  let blobId = original.blobId;
+  let w = original.iw;
+  let h = original.ih;
+  let keep = null;
+  if (!reset) {
+    const blob = await canvasBlob(canvas, 'image/webp', 0.9);
+    blobId = store.uid();
+    await store.putBlob(blobId, blob);
+    w = canvas.width;
+    h = canvas.height;
+    remember(blobId, window.createImageBitmap ? await createImageBitmap(canvas) : canvas);
+    keep = src;
+  }
+  canvas.width = canvas.height = 0;
+  if (!note) return;
+  textEditor.finish();
+  const index = currentIndex();
+  const page = doc.pages[index];
+  const vis = visibleArea(index);
+  // Ein Arbeitsblatt darf groß sein: bis 90 % der Seite, mittig im sichtbaren Teil
+  const k = Math.min((PAGE_WIDTH * 0.9) / w, (PAGE_HEIGHT * 0.9) / h, Math.max((vis.x1 - vis.x0) * 0.9 / w, 0.0001));
+  const pw = w * k;
+  const ph = h * k;
+  const x = Math.max(pw / 2, Math.min(PAGE_WIDTH - pw / 2, (vis.x0 + vis.x1) / 2));
+  const y = Math.max(ph / 2, Math.min(PAGE_HEIGHT - ph / 2, (vis.y0 + vis.y1) / 2));
+  const item = createImageItem({ blobId, iw: w, ih: h, m: placeMatrix(x, y, pw, ph), z: nextZ++, src: keep });
+  commitChanges([{ page, added: [item], removed: [] }]);
+  renderer.renderNow();
+  lasso.select(page, [item]);
+  toast('Als Bild eingefügt – ziehen zum Verschieben, Ecken für die Größe');
+}
+
+// Gescanntes Arbeitsblatt (ganze Seite) wieder zu einem normalen Bild machen. Das Blatt bleibt genau
+// da liegen, wo es war, darüber Geschriebenes auch – nur kann man es jetzt verschieben und verkleinern.
+async function scanPageToImage(i) {
+  const old = doc.pages[i];
+  if (!old?.bg?.scan) return;
+  await ensureLoaded([old.bg.blobId]);
+  if (doc.pages[i] !== old) return;
+  textEditor.finish();
+  lasso.clear();
+  const bg = old.bg;
+  const r = bgRect(bg);
+  const bmp = getBitmap(bg.blobId);
+  const iw = bmp?.width || Math.round(bg.w);
+  const ih = bmp?.height || Math.round(bg.h);
+  const minZ = old.strokes.length ? Math.min(...old.strokes.map((st) => st.z)) : nextZ;
+  const item = createImageItem({ blobId: bg.blobId, iw, ih, m: [r.w, 0, 0, r.h, r.x, r.y], z: minZ - 1, src: bg.src || null });
+  // Vorlage: wie die Nachbarseite ohne Hintergrund – sonst die Vorlage der Notiz
+  const near = [doc.pages[i - 1], doc.pages[i + 1]].find((pg) => pg && !pg.bg) || doc.pages.find((pg) => !pg.bg);
+  const fresh = createPage(near ? near.template : DEFAULT_TEMPLATE);
+  fresh.strokes = [item, ...old.strokes];
+  const before = [...doc.pages];
+  doc.pages.splice(i, 1, fresh);
+  history.push({ pages: { before, after: [...doc.pages] } });
+  pagesChanged();
+  markDirty([fresh], true);
+  renderer.renderNow();
+  lasso.select(fresh, [item]);
+  toast('Wieder ein normales Bild – ziehen zum Verschieben, Ecken für die Größe');
 }
 
 // Bild bearbeiten (zuschneiden, drehen, geraderücken, Filter – siehe imageeditor.js)
@@ -1390,7 +1494,7 @@ function editImage(page, item, { preset = null } = {}) {
     preset,
     async onDone({ canvas, src, reset, center, asPage }) {
       if (!doc.pages.includes(page) || !page.strokes.includes(item)) return;
-      if (asPage) return scanToPage(canvas, { page, item });
+      if (asPage) return scanToPage(canvas, { page, item }, src);
       let blobId = src.blobId;
       let w = src.iw;
       let h = src.ih;
@@ -1636,6 +1740,7 @@ pages = setupPages({
   duplicatePage,
   movePage,
   setTemplate,
+  scanPageToImage,
   goTo,
   darkPaper: () => renderer.darkPaper,
   darkPaperSetting: () => darkPaperSetting,
@@ -2803,6 +2908,12 @@ const SCAN_ICON = '<svg viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 
 moreEntries.push({
   group: 'Notiz',
   row: () => note && { icon: SCAN_ICON, label: 'Arbeitsblatt scannen', hint: 'Foto machen – das Blatt wird gefunden, gerade gerückt und eine eigene Seite', run: scanSheet },
+});
+
+// ⋮-Menü: gescanntes Arbeitsblatt (ganze Seite) wieder als normales Bild
+moreEntries.push({
+  group: 'Notiz',
+  row: () => note && doc.pages[currentIndex()]?.bg?.scan && { icon: SCAN_ICON, label: 'Arbeitsblatt wieder als Bild', hint: 'Diese Seite: das Blatt wird ein normales Bild, das du verschieben und verkleinern kannst', run: () => scanPageToImage(currentIndex()) },
 });
 
 // ⋮-Menü: Finger (Standard: aus – der Finger scrollt nur, geschrieben wird mit dem S Pen)

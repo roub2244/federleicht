@@ -21,6 +21,7 @@ import { pageDark } from './media.js';
 const ICON = {
   close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>',
+  image: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17.5 5-4.5 4 3.5 2.5-2 4.5 3.5"/></svg>',
   more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
   before: '<svg viewBox="0 0 24 24"><rect x="6" y="10" width="12" height="11" rx="2"/><path d="M12 2.5v5M9.5 5h5"/></svg>',
   after: '<svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="11" rx="2"/><path d="M12 16.5v5M9.5 19h5"/></svg>',
@@ -284,6 +285,7 @@ export function setupPages(api) {
       <button data-act="after">${ICON.after}Seite danach einfügen</button>
       <button data-act="copy">${ICON.copy}Duplizieren</button>
       <button data-act="template">${ICON.template}Vorlage ändern</button>
+      ${doc.pages[i]?.bg?.scan ? `<button data-act="unscan">${ICON.image}Wieder als Bild</button>` : ''}
       <button data-act="delete" class="danger"${single ? ' disabled' : ''}>${ICON.trash}Seite löschen</button>`;
     menu.hidden = false;
     const o = overview.getBoundingClientRect();
@@ -314,6 +316,13 @@ export function setupPages(api) {
     if (act === 'before') api.addPage(i);
     if (act === 'after') api.addPage(i + 1);
     if (act === 'copy') api.duplicatePage(i);
+    if (act === 'unscan') {
+      closeOverview();
+      api.goTo(i, false);
+      api.scanPageToImage(i);
+      menuFor = -1;
+      return;
+    }
     if (act === 'template') {
       closeOverview();
       api.goTo(i, false);

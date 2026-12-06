@@ -139,6 +139,7 @@ export function fileIdsOf(pages) {
   const ids = imageIdsOf(pages);
   for (const p of pages) {
     if (p.bg?.pdfId) ids.push(p.bg.pdfId);
+    if (p.bg?.src?.blobId) ids.push(p.bg.src.blobId); // gescanntes Blatt: das Foto dazu (für „wieder als Bild“)
     // Bearbeitete Bilder: das Original bleibt auch gespeichert (zum erneuten Bearbeiten)
     for (const s of p.strokes) if (s.tool === 'image' && s.src?.blobId) ids.push(s.src.blobId);
   }

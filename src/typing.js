@@ -11,30 +11,16 @@
 
 import { esc, toast, openDialog } from './dialog.js';
 
+import { WORD_LISTS } from './typingwords.js';
+
 const KEY = 'federleicht.typing';
 
-// Vorgegebene Texte (Robins Übungstexte)
-export const BUILTIN_TEXTS = [
-  {
-    id: 'robin-1',
-    title: 'Text 1 · Gender Roles',
-    text: "\"Real men don't cry\" and \"a woman's place is in the home\" are sentences that many people associate with the 1950s. However, in recent years, so-called tradwives have become popular on social media by presenting exactly this lifestyle as an ideal. This trend raises the question of whether traditional gender roles still matter in a society that guarantees equal rights to men and women. In the following, I will discuss both sides of this question before coming to a conclusion.\n\nThe strongest argument against the importance of traditional roles is that equality is protected by law today. In Germany, Article 3 of the Basic Law states that men and women shall have equal rights. Women are allowed to vote, to study and to work in any profession they choose. For instance, until 1977 a married woman in Germany needed her husband's permission to take a job, which would be unthinkable today. Therefore, it can be argued that the traditional model of the male breadwinner has officially disappeared.\n\nFurthermore, younger generations increasingly reject old stereotypes. Many young men openly talk about their feelings, and more fathers take parental leave than ever before. In addition, the legalisation of same-sex marriage in 2017 shows that society has become more open to lifestyles that do not fit the traditional idea of a family.\n\nNevertheless, there are convincing reasons to believe that traditional roles still have a strong influence on our lives.\n\nFirstly, social media is making traditional roles popular again. Tradwife influencers such as \"Ballerina Farm\" reach millions of followers with glamorized videos of baking bread and raising children. At the same time, influencers like Andrew Tate promote an extreme image of masculinity in which men have to be dominant and must never show weakness. Since young users are easily impressionable, these ideas can shape how they see themselves and others.\n\nSecondly, traditional expectations harm men as well. The idea that men always have to be strong prevents many of them from seeking help when they have mental health problems. It should be emphasized that about three out of four suicides in Germany are committed by men. This shows that toxic masculinity is not just an outdated attitude but a serious problem.\n\nMost importantly, traditional roles still determine how families divide their work. Although most women are employed today, they are still expected to take care of the household and the children. Consequently, about half of all employed women in Germany work part-time, compared to only about one in nine men. This has long-term consequences: women earn around 16 percent less per hour than men and receive considerably lower pensions. Thus, the traditional model has not disappeared but has merely become less visible.\n\nTo sum up, equal rights have been achieved by law, and younger people are more open-minded than previous generations. However, I am convinced that traditional gender roles still matter, as they continue to influence family life, income and the mental health of men. Social media trends even risk bringing old ideals back. Only time will tell whether the next generation will overcome these roles, but this will only happen if men and women share paid and unpaid work equally.",
-  },
-  {
-    id: 'robin-2',
-    title: 'Text 2 · Tradwives',
-    text: "Freshly baked bread, a spotless kitchen and smiling children: videos like these are shared by so-called tradwives, women who present their life as traditional homemakers on social media. Some of them have millions of followers. While their supporters see this lifestyle as a free choice, critics fear that it undermines decades of progress for women. This essay will discuss whether the tradwife movement is a step backwards for feminism.\n\nThe strongest argument in favour of the movement is that feminism is about freedom of choice. Feminism means that men and women should have the same rights and opportunities, and this includes the right to stay at home. Therefore, it would be contradictory to criticise a woman who freely decides to become a homemaker. In particular, a former tradwife in a talk show we watched in class pointed out that a career outside the home is not the only fulfilling path in life.\n\nMoreover, the movement shows that housework and raising children are demanding and valuable work. This kind of unpaid care work is often overlooked, although women worldwide do about three times as much of it as men. In this respect, tradwife content could lead to more recognition for homemakers.\n\nEven though these arguments deserve attention, I believe that the negative effects of the trend clearly outweigh the positive ones.\n\nFirstly, the lifestyle that is shown on social media is not authentic. The videos are staged, edited and often filtered, so the hard and repetitive parts of housework remain invisible. Ironically, many tradwives earn a lot of money as content creators, which means that their \"traditional\" life is actually a modern business.\n\nSecondly, this glamorized image sets up wrong expectations for young viewers. Teenagers are easily impressionable and may come to believe that being a homemaker is the only way for a woman to be happy. As a result, the trend reinforces stereotypes that the women's rights movement has fought against for more than a century, from the suffragettes to the fight for equal pay.\n\nAbove all, the tradwife model makes women financially dependent on their husbands. A woman without her own income is at the mercy of her partner, especially if the relationship ends. For example, roughly one in three marriages in Germany ends in divorce, and women already receive considerably lower pensions than men. For this reason, the former tradwife in the talk show advised women to invest in themselves and to have their own money.\n\nAll in all, every woman should have the right to choose how she wants to live, and the work of homemakers deserves more respect. Nevertheless, I strongly believe that the tradwife movement is a step backwards for feminism, because it presents an unrealistic ideal and hides the risk of financial dependence. It is hoped that young people will learn to view such content critically and understand that real freedom of choice requires financial independence.",
-  },
-];
+// Vorgegebene Texte: keine mehr (die zwei englischen Übungstexte wurden auf Robins Wunsch entfernt –
+// dafür gibt es „Wörter gegen die Uhr“ jetzt auf Deutsch UND Englisch, siehe typingwords.js).
+// Eigene Texte kann man weiter mit „+“ hinzufügen.
+export const BUILTIN_TEXTS = [];
+const isWords = (id) => Object.hasOwn(WORD_LISTS, id);
 
-// Die häufigsten deutschen Wörter (für "Wörter gegen die Uhr")
-const WORDS = (
-  'der die und in den von zu das mit sich des auf für ist im dem nicht ein eine als auch es an werden aus er hat dass sie nach wird bei einer um am sind noch wie einem über einen so zum war haben nur oder aber vor zur bis mehr durch man sein wurde sei ' +
-  'hatte kann gegen vom können schon wenn habe seine ihre dann unter wir soll ich eines jahr zwei jahre diese dieser wieder keine uhr seiner worden will zwischen immer was sagte gibt alle diesem seit muss wurden beim doch jetzt waren drei neue damit bereits da ihr ' +
-  'seinen müssen ab ihrer ihren ihm sagt heute schule zeit tag woche stunde lehrer klasse aufgabe buch seite heft frage antwort beispiel ende anfang leben welt land stadt haus weg hand kopf auge wort satz ' +
-  'gut neu groß klein lang kurz hoch alt jung schnell langsam leicht schwer früh spät viel wenig ganz richtig falsch gleich anders wichtig einfach möglich klar sicher genau ' +
-  'machen sagen gehen kommen sehen geben stehen finden bleiben liegen denken nehmen tun dürfen halten lassen zeigen führen sprechen bringen leben fahren meinen fragen kennen gelten stellen spielen arbeiten brauchen folgen lernen schreiben lesen rechnen üben'
-).split(' ');
 
 const ICON = {
   keys: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 9.5h.01M9 9.5h.01M12 9.5h.01M15 9.5h.01M18 9.5h.01M6 12.5h.01M18 12.5h.01M8.5 15h7"/></svg>',
@@ -78,7 +64,8 @@ function tidy(text) {
     .trim();
 }
 
-function shuffleWords(n) {
+function shuffleWords(n, id) {
+  const WORDS = WORD_LISTS[id].words;
   const out = [];
   let prev = '';
   while (out.length < n) {
@@ -96,8 +83,8 @@ export function setupTyping() {
   const el = document.createElement('div');
   el.className = 'ty';
   // Zustand
-  let src = data.last.src || 'robin-1'; // Text-ID oder 'words'
-  let secs = data.last.secs || 60; // Dauer bei 'words'
+  let src = data.last.src || 'words'; // Text-ID oder Wörter ('words' = Deutsch, 'words-en' = Englisch)
+  let secs = data.last.secs || 60; // Dauer bei den Wörtern
   let part = data.last.part || 'all'; // 'all' oder Absatz-Nummer (0, 1, …) bei Texten
   let target = '';
   let typed = '';
@@ -112,9 +99,11 @@ export function setupTyping() {
 
   const allTexts = () => [...BUILTIN_TEXTS, ...data.texts];
   const textOf = (id) => allTexts().find((t) => t.id === id);
+  if (!isWords(src) && !textOf(src)) src = 'words'; // z. B. einer der alten englischen Texte
+  const durLabel = (s) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
 
   function newTarget() {
-    if (src === 'words') target = shuffleWords(Math.max(80, Math.round(secs * 2.5)));
+    if (isWords(src)) target = shuffleWords(Math.max(80, Math.round(secs * 2.5)), src);
     else {
       const paras = paragraphs(textOf(src)?.text || BUILTIN_TEXTS[0].text);
       if (part !== 'all' && !paras[part]) part = 'all';
@@ -175,14 +164,16 @@ export function setupTyping() {
     el.innerHTML = `
       <div class="ty-top">
         <div class="ty-pick">
+          ${Object.entries(WORD_LISTS)
+            .map(([id, l]) => `<button class="ty-chip${src === id ? ' on' : ''}" data-ty="src" data-v="${id}">${l.name}</button>`)
+            .join('')}
           ${allTexts()
             .map((t) => `<button class="ty-chip${src === t.id ? ' on' : ''}" data-ty="src" data-v="${esc(t.id)}">${esc(t.title)}</button>`)
             .join('')}
-          <button class="ty-chip${src === 'words' ? ' on' : ''}" data-ty="src" data-v="words">Wörter</button>
           <button class="ty-chip add" data-ty="add" title="Eigenen Text hinzufügen" aria-label="Eigenen Text hinzufügen">${ICON.plus}</button>
         </div>
         ${
-          src === 'words'
+          isWords(src)
             ? `<div class="ty-seg">${[15, 30, 60, 120].map((s) => `<button class="${secs === s ? 'on' : ''}" data-ty="secs" data-v="${s}">${s < 60 ? `${s} s` : `${s / 60} min`}</button>`).join('')}</div>`
             : partsHtml()
         }
@@ -190,7 +181,7 @@ export function setupTyping() {
       <div class="ty-live">
         <div class="ty-num big"><b data-live="wpm">0</b><small>WPM</small></div>
         <div class="ty-num"><b data-live="acc">100</b><small>% genau</small></div>
-        <div class="ty-num"><b data-live="time">${src === 'words' ? fmtTime(secs) : '0:00'}</b><small>${src === 'words' ? 'übrig' : 'Zeit'}</small></div>
+        <div class="ty-num"><b data-live="time">${isWords(src) ? fmtTime(secs) : '0:00'}</b><small>${isWords(src) ? 'übrig' : 'Zeit'}</small></div>
         <div class="ty-num"><b data-live="prog">0</b><small>% geschafft</small></div>
         ${best ? `<div class="ty-best">${ICON.trophy}Bestwert <b>${best.wpm}</b> WPM</div>` : ''}
       </div>
@@ -201,8 +192,8 @@ export function setupTyping() {
       </div>
       <div class="ty-actions">
         <button class="ty-btn" data-ty="restart">${ICON.restart}Neu starten <kbd>Esc</kbd></button>
-        ${src !== 'words' ? `<button class="ty-btn" data-ty="stop">${ICON.flag}Hier beenden</button>` : ''}
-        <span class="ty-meta">${src === 'words' ? 'Häufige deutsche Wörter' : `${target.split(' ').length} Wörter · ${target.length} Zeichen`}</span>
+        ${!isWords(src) ? `<button class="ty-btn" data-ty="stop">${ICON.flag}Hier beenden</button>` : ''}
+        <span class="ty-meta">${isWords(src) ? `${WORD_LISTS[src].meta} · ${WORD_LISTS[src].words.length} im Wortschatz` : `${target.split(' ').length} Wörter · ${target.length} Zeichen`}</span>
       </div>
       ${historyHtml()}`;
     renderText();
@@ -340,9 +331,9 @@ export function setupTyping() {
     follow();
     tick();
     const uw = v.split(' ');
-    if (src !== 'words' && uw.length === tw.length && uw.at(-1).length >= tw.at(-1).length) return finish();
+    if (!isWords(src) && uw.length === tw.length && uw.at(-1).length >= tw.at(-1).length) return finish();
     // Wörter-Modus: rechtzeitig Nachschub
-    if (src === 'words' && tw.length - uw.length < 25) {
+    if (isWords(src) && tw.length - uw.length < 25) {
       target += ' ' + shuffleWords(40);
       renderText();
     }
@@ -356,7 +347,7 @@ export function setupTyping() {
       const s = stats(t);
       samples.push({ t: Math.round(t), wpm: s.wpm, raw: s.raw, err: wrongStrokes });
       tick();
-      if (src === 'words' && t >= secs) finish();
+      if (isWords(src) && t >= secs) finish();
     }, 1000);
   }
 
@@ -368,14 +359,14 @@ export function setupTyping() {
     };
     set('wpm', started ? s.wpm : 0);
     set('acc', String(s.acc).replace('.', ','));
-    set('time', src === 'words' ? fmtTime(Math.max(0, secs - s.t)) : fmtTime(s.t));
-    set('prog', src === 'words' ? Math.min(100, Math.round((s.t / secs) * 100)) : Math.min(100, Math.round((correctChars() / target.length) * 100)));
+    set('time', isWords(src) ? fmtTime(Math.max(0, secs - s.t)) : fmtTime(s.t));
+    set('prog', isWords(src) ? Math.min(100, Math.round((s.t / secs) * 100)) : Math.min(100, Math.round((correctChars() / target.length) * 100)));
   }
 
   function finish() {
     clearInterval(timer);
     timer = 0;
-    const t = src === 'words' ? secs : elapsed();
+    const t = isWords(src) ? secs : elapsed();
     const s = stats(t);
     // Wörter auswerten
     const tw = tWords();
@@ -409,7 +400,7 @@ export function setupTyping() {
     };
     // Nur zählen, wenn wirklich getippt wurde
     if (typed.length >= 10 && t >= 3) {
-      data.runs.push({ at: Date.now(), mode: src === 'words' ? 'words' : 'text', src, wpm: s.wpm, raw: s.raw, acc: s.acc, secs: Math.round(t), chars: typed.length, errors: wrongStrokes });
+      data.runs.push({ at: Date.now(), mode: isWords(src) ? 'words' : 'text', src, wpm: s.wpm, raw: s.raw, acc: s.acc, secs: Math.round(t), chars: typed.length, errors: wrongStrokes });
       if (data.runs.length > 300) data.runs = data.runs.slice(-300);
     }
     data.last = { src, secs, part };
@@ -425,7 +416,7 @@ export function setupTyping() {
   // ---------- Ergebnis ----------
   function drawResult() {
     const r = finished;
-    const title = src === 'words' ? `Wörter · ${secs < 60 ? `${secs} s` : `${secs / 60} min`}` : `${textOf(src)?.title || 'Text'}${part === 'all' ? '' : ` · Absatz ${part + 1}`}`;
+    const title = isWords(src) ? `${WORD_LISTS[src].name} · ${durLabel(secs)}` : `${textOf(src)?.title || 'Text'}${part === 'all' ? '' : ` · Absatz ${part + 1}`}`;
     const grade = r.wpm >= 70 ? ['Wahnsinn!', '🚀'] : r.wpm >= 55 ? ['Sehr schnell!', '🔥'] : r.wpm >= 40 ? ['Gut dabei!', '💪'] : ['Weiter üben!', '🌱'];
     el.innerHTML = `
       <div class="ty-res">
@@ -455,7 +446,7 @@ export function setupTyping() {
         }
         <div class="ty-actions">
           <button class="ty-btn primary" data-ty="restart">${ICON.restart}Nochmal <kbd>Enter</kbd></button>
-          <button class="ty-btn" data-ty="src" data-v="${src === 'words' ? allTexts()[0].id : 'words'}">${src === 'words' ? 'Text abschreiben' : 'Wörter gegen die Uhr'}</button>
+          <button class="ty-btn" data-ty="src" data-v="${src === 'words' ? 'words-en' : 'words'}">${src === 'words' ? 'Auf Englisch üben' : 'Auf Deutsch üben'}</button>
         </div>
         <textarea class="ty-input" aria-hidden="true" tabindex="-1"></textarea>
       </div>
@@ -503,7 +494,7 @@ export function setupTyping() {
     const W = 300;
     const H = 60;
     const path = pts.map((r, i) => `${i ? 'L' : 'M'}${((i / Math.max(1, pts.length - 1)) * W).toFixed(1)} ${(H - (r.wpm / max) * H).toFixed(1)}`).join(' ');
-    const name = (r) => (r.src === 'words' ? `Wörter ${r.secs < 60 ? `${r.secs} s` : `${Math.round(r.secs / 60)} min`}` : textOf(r.src)?.title || 'Text');
+    const name = (r) => (isWords(r.src) ? `${WORD_LISTS[r.src].name} ${durLabel(r.secs)}` : textOf(r.src)?.title || (/^robin-/.test(r.src) ? 'Englischer Text' : 'Text'));
     const when = (ts) => {
       const d = new Date(ts);
       const today = new Date();
