@@ -152,6 +152,8 @@ function paperField(D, w, h) {
   const n = gw * gh;
   const R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
   const L = new Float32Array(n);
+  const H32 = new Uint16Array(n * 32); // grobe Helligkeitsverteilung je Feld (32 Stufen) – zum Erkennen von Fotos
+  const cnt = new Uint16Array(n);
   const hist = new Uint32Array(256);
   const step = cell >= 24 ? 2 : 1;
   for (let gy = 0; gy < gh; gy++) {
@@ -183,6 +185,8 @@ function paperField(D, w, h) {
       const i = gy * gw + gx;
       R[i] = sr / Math.max(1, k); G[i] = sg / Math.max(1, k); B[i] = sb / Math.max(1, k);
       L[i] = 0.299 * R[i] + 0.587 * G[i] + 0.114 * B[i];
+      for (let v = 0; v < 256; v++) H32[i * 32 + (v >> 3)] += hist[v];
+      cnt[i] = count;
     }
   }
 
@@ -207,10 +211,76 @@ function paperField(D, w, h) {
     wgt = Array.from(L, (l, i) => (l > fit[i] * 0.86 && l < fit[i] * 1.2 ? 1 : 0));
   }
 
+  // Bilder auf dem Blatt (Fotos, graue Kästen): Felder voller Mitteltöne. Zusammenhängende Gruppen
+  // ab 6 Feldern gelten als Bild – und zwar ihr ganzes Rechteck (Fotos sind eckig; auch helle,
+  // gleichmäßige Stellen darin wie Himmel). Einzelne Felder (z. B. dichte Schrift) zählen nicht.
+  // Mittelton = 12–80 % so hell wie das Papier an der Stelle. Felder mit viel Papier (> 45 %) sind
+  // Schrift – deren Unschärfe zählt nicht.
+  const raw = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const f = fit[i];
+    let mids = 0, paper = 0;
+    for (let k = 0; k < 32; k++) {
+      const v = k * 8 + 4;
+      if (v >= f * 0.12 && v <= f * 0.8) mids += H32[i * 32 + k];
+      else if (v >= f * 0.88) paper += H32[i * 32 + k];
+    }
+    raw[i] = paper <= cnt[i] * 0.45 && mids > cnt[i] * 0.35 ? 1 : 0;
+  }
+  const keep = new Uint8Array(n);
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      if (!raw[y * gw + x]) continue;
+      let nb = 0;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(gh - 1, y + 1); yy++) {
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(gw - 1, x + 1); xx++) nb += raw[yy * gw + xx];
+      }
+      keep[y * gw + x] = nb >= 4 ? 1 : 0;
+    }
+  }
+  const P = new Float32Array(n);
+  const seen = new Uint8Array(n);
+  for (let s0 = 0; s0 < n; s0++) {
+    if (!keep[s0] || seen[s0]) continue;
+    const stack = [s0];
+    seen[s0] = 1;
+    let size = 0, x0 = gw, y0 = gh, x1 = 0, y1 = 0;
+    while (stack.length) {
+      const i = stack.pop();
+      const x = i % gw, y = (i / gw) | 0;
+      size++;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(gh - 1, y + 1); yy++) {
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(gw - 1, x + 1); xx++) {
+          const j = yy * gw + xx;
+          if (keep[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
+        }
+      }
+    }
+    if (size < 6) continue;
+    // ein Feld Rand dazu, dann weich auslaufen lassen (innen bleibt es ganz „Foto“)
+    for (let y = Math.max(0, y0 - 1); y <= Math.min(gh - 1, y1 + 1); y++) {
+      for (let x = Math.max(0, x0 - 1); x <= Math.min(gw - 1, x1 + 1); x++) P[y * gw + x] = 1;
+    }
+  }
+  const photo = P.slice(); // ganz sicher Bild (ohne weichen Rand)
+  {
+    const C = P.slice();
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        let s = 0, k = 0;
+        for (let yy = Math.max(0, y - 1); yy <= Math.min(gh - 1, y + 1); yy++) {
+          for (let xx = Math.max(0, x - 1); xx <= Math.min(gw - 1, x + 1); xx++) { s += C[yy * gw + xx]; k++; }
+        }
+        P[y * gw + x] = s / k;
+      }
+    }
+  }
   // Papier-Feld = nah an der glatten Fläche. Was deutlich dunkler ist (Foto, graue Kästen, Tisch),
   // bleibt wie es ist – lieber ein Rest Schatten als ein ausgebleichtes Bild.
   const ok = new Uint8Array(n);
-  for (let i = 0; i < n; i++) ok[i] = L[i] >= fit[i] * 0.84 ? 1 : 0;
+  // In einem Bild ist das Hellste nicht Papier: dort wird das Papier von ringsum genommen.
+  for (let i = 0; i < n; i++) ok[i] = L[i] >= fit[i] * 0.84 && !photo[i] ? 1 : 0;
   // Lücken (Fotos …) von den Papier-Feldern ringsum her auffüllen
   let okCount = 0, ratio = 0;
   for (let i = 0; i < n; i++) if (ok[i]) { okCount++; ratio += L[i] / fit[i]; }
@@ -256,7 +326,7 @@ function paperField(D, w, h) {
       }
     }
   }
-  return { gw, gh, cell, R, G, B };
+  return { gw, gh, cell, R, G, B, P, M: raw };
 }
 
 // Gewichtete kleinste Quadrate: l ≈ a + b·x + c·y + d·x² + e·x·y + f·y²
@@ -289,13 +359,14 @@ function fitQuadratic(X, Y, L, wgt) {
   return M.map((row, i) => row[6] / row[i]);
 }
 
-export function applyFilter(canvas, filter) {
+export function applyFilter(canvas, filter, debug = null) {
   if (filter === 'none') return;
   const w = canvas.width, h = canvas.height;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const img = ctx.getImageData(0, 0, w, h);
   const D = img.data;
-  const { gw, gh, cell, R, G, B } = paperField(D, w, h);
+  const { gw, gh, cell, R, G, B, P, M } = paperField(D, w, h);
+  if (debug) Object.assign(debug, { gw, gh, P: Array.from(P), M: Array.from(M) });
   // Papierhelligkeit an der Stelle (x, y): zwischen den Feldmitten weich übergehen
   const paperAt = (x, y, out) => {
     const fy = Math.min(gh - 1, Math.max(0, (y + 0.5) / cell - 0.5));
@@ -303,16 +374,17 @@ export function applyFilter(canvas, filter) {
     const fx = Math.min(gw - 1, Math.max(0, (x + 0.5) / cell - 0.5));
     const x0 = Math.floor(fx), x1 = Math.min(gw - 1, x0 + 1), tx = fx - x0;
     const a = y0 * gw + x0, b = y0 * gw + x1, c = y1 * gw + x0, d = y1 * gw + x1;
-    const lerp = (A) => Math.max(30, (A[a] + (A[b] - A[a]) * tx) * (1 - ty) + (A[c] + (A[d] - A[c]) * tx) * ty);
-    out[0] = lerp(R);
-    out[1] = lerp(G);
-    out[2] = lerp(B);
+    const lerp = (A) => (A[a] + (A[b] - A[a]) * tx) * (1 - ty) + (A[c] + (A[d] - A[c]) * tx) * ty;
+    out[0] = Math.max(30, lerp(R));
+    out[1] = Math.max(30, lerp(G));
+    out[2] = Math.max(30, lerp(B));
+    out[3] = Math.min(1, lerp(P)); // Anteil „Foto“ an dieser Stelle
     return out;
   };
   // Schwarzpunkt: so dunkel wie die dunkelste Schrift (auf Kopien oft nur dunkelgrau) -> wird schwarz
   const bw = filter === 'bw';
   const hist = new Uint32Array(320);
-  const pb = [0, 0, 0];
+  const pb = [0, 0, 0, 0];
   let samples = 0;
   for (let y = 1; y < h; y += 4) {
     for (let x = 1; x < w; x += 4) {
@@ -334,25 +406,32 @@ export function applyFilter(canvas, filter) {
   const curve = new Uint8ClampedArray(512);
   // Index = Helligkeit · 1.6 (mehr Stufen; ein Punkt kann etwas heller sein als sein Papier)
   for (let v = 0; v < 512; v++) curve[v] = 255 * Math.pow(Math.min(1, Math.max(0, (v / 1.6 - lo) / (hi - lo))), gamma);
-  const rowR = new Float32Array(w), rowG = new Float32Array(w), rowB = new Float32Array(w);
+  // Für Fotos auf dem Blatt: nur das Licht ausgleichen und das Schwarz ein wenig vertiefen –
+  // die Grautöne bleiben, wie sie gedruckt sind (sonst wird aus einem Foto ein harter Schwarzweiß-Fleck)
+  const soft = new Uint8ClampedArray(512);
+  const slo = lo * 0.8;
+  for (let v = 0; v < 512; v++) soft[v] = (255 * (v / 1.6 - slo)) / (250 - slo);
+  const rowR = new Float32Array(w), rowG = new Float32Array(w), rowB = new Float32Array(w), rowP = new Float32Array(w);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       paperAt(x, y, pb);
       rowR[x] = pb[0];
       rowG[x] = pb[1];
       rowB[x] = pb[2];
+      rowP[x] = pb[3];
     }
     for (let x = 0, o = y * w * 4; x < w; x++, o += 4) {
       const r = Math.min(511, (D[o] * 408) / rowR[x]); // 408 = 255 · 1.6
       const g = Math.min(511, (D[o + 1] * 408) / rowG[x]);
       const b = Math.min(511, (D[o + 2] * 408) / rowB[x]);
+      const p = rowP[x], q = 1 - p;
       if (bw) {
-        const v = curve[Math.round(0.299 * r + 0.587 * g + 0.114 * b)];
-        D[o] = D[o + 1] = D[o + 2] = v;
+        const l = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+        D[o] = D[o + 1] = D[o + 2] = curve[l] * q + soft[l] * p;
       } else {
-        D[o] = curve[r | 0];
-        D[o + 1] = curve[g | 0];
-        D[o + 2] = curve[b | 0];
+        D[o] = curve[r | 0] * q + soft[r | 0] * p;
+        D[o + 1] = curve[g | 0] * q + soft[g | 0] * p;
+        D[o + 2] = curve[b | 0] * q + soft[b | 0] * p;
       }
     }
   }
