@@ -232,6 +232,7 @@ export function setupToolbar({ tools, onToolChange, onClear }) {
         </div>
         <canvas class="preview"></canvas>
         ${stepper('size')}
+        ${dashRow()}
         <div class="seg-row"><span>Füllung</span><div class="seg">
           ${FILL_MODES.map((f) => `<button data-fill="${f.id}">${f.name}</button>`).join('')}
         </div></div>
@@ -273,11 +274,21 @@ export function setupToolbar({ tools, onToolChange, onClear }) {
       </div>
       <canvas class="preview"></canvas>
       ${stepper('size')}
-      ${tool === 'highlighter' ? stepper('opacity') : ''}
+      ${tool === 'highlighter' ? stepper('opacity') : dashRow()}
       ${toggle('straighten', tool === 'pen' ? 'Formen erkennen' : 'Linien begradigen', tool === 'pen' ? 'Am Strichende kurz stillhalten: Linie, Kreis, Rechteck, Dreieck, Pfeil …' : 'Am Strichende den Stift kurz stillhalten')}
       <div class="color-row"></div>
       <div class="page-dots"></div>
       <div class="picker" hidden></div>`;
+  }
+
+  // Linienart: durchgezogen, gestrichelt, gepunktet (z. B. für Hilfslinien in Skizzen und Mathe)
+  function dashRow() {
+    const line = (dash) => `<svg viewBox="0 0 40 8" aria-hidden="true"><path d="M3 4H37" stroke-width="2.6" stroke-linecap="round" ${dash === 'dash' ? 'stroke-dasharray="7 5"' : dash === 'dot' ? 'stroke-dasharray="0.1 5.5"' : ''}/></svg>`;
+    return `<div class="seg-row"><span>Linie</span><div class="seg dash-seg">
+      <button data-dash="solid" title="Durchgezogen" aria-label="Durchgezogen">${line('solid')}</button>
+      <button data-dash="dash" title="Gestrichelt" aria-label="Gestrichelt">${line('dash')}</button>
+      <button data-dash="dot" title="Gepunktet" aria-label="Gepunktet">${line('dot')}</button>
+    </div></div>`;
   }
 
   // Regler wie in Samsung Notes: − [Spur mit Punkten und Knopf mit Zahl] +
@@ -383,6 +394,7 @@ export function setupToolbar({ tools, onToolChange, onClear }) {
     const fav = tools.favorites.some((f) => f.type === type && f.color === s.color && Math.abs(f.size - s.size) < 0.01);
     popup.querySelector('[data-star]')?.classList.toggle('on', fav);
     for (const b of popup.querySelectorAll('[data-shape]')) b.classList.toggle('selected', b.dataset.shape === tools.shape.kind);
+    for (const b of popup.querySelectorAll('[data-dash]')) b.classList.toggle('selected', b.dataset.dash === (s.dash || 'solid'));
     for (const b of popup.querySelectorAll('[data-falpha]')) b.classList.toggle('selected', Number(b.dataset.falpha) === tools.fill.alpha);
     for (const b of popup.querySelectorAll('[data-lzmode]')) b.classList.toggle('selected', b.dataset.lzmode === tools.laser.mode);
     for (const b of popup.querySelectorAll('[data-lzdur]')) b.classList.toggle('selected', Number(b.dataset.lzdur) === tools.laser.duration);
@@ -435,6 +447,7 @@ export function setupToolbar({ tools, onToolChange, onClear }) {
     if (!target) return;
     const d = target.dataset;
     if (d.color) change((s) => (s.color = d.color));
+    if (d.dash) change((s) => (s.dash = d.dash === 'solid' ? null : d.dash));
     if (d.type && openFor === 'pen') {
       tools.penType = d.type;
       saveTools(tools);
@@ -634,7 +647,7 @@ function swatch(color, selected) {
 }
 
 // Eine Beispiel-Schleife mit den echten Stift-Einstellungen in ein kleines Canvas malen
-export function drawSample(canvas, { type, color, size, opacity }) {
+export function drawSample(canvas, { type, color, size, opacity, dash }) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
@@ -657,6 +670,7 @@ export function drawSample(canvas, { type, color, size, opacity }) {
     size: size * scale,
     opacity,
     simulatePressure: false,
+    dash: type === 'highlighter' ? null : dash,
   });
   // Eine Schreibschrift-artige Welle mit Auf- und Abstrichen, Druck schwankt wie beim echten Schreiben
   const margin = 18 + size * scale;
@@ -692,7 +706,7 @@ export function drawSample(canvas, { type, color, size, opacity }) {
 }
 
 // Vorschau im Formen-Menü: die gewählte Form mit Farbe, Dicke und Füllung
-function drawShapeSample(canvas, { kind, color, size, fill }) {
+function drawShapeSample(canvas, { kind, color, size, fill, dash }) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
@@ -714,7 +728,7 @@ function drawShapeSample(canvas, { kind, color, size, fill }) {
   const alpha = (FILL_MODES.find((f) => f.id === fill) || FILL_MODES[0]).alpha;
   for (const poly of shapeFromDrag(kind, a, b, s)) {
     const filled = poly.closed && fillable(kind) && alpha > 0;
-    const stroke = createStroke({ penType: 'ballpoint', color, size: s, simulatePressure: false, shape: kind, fill: filled ? color : null, fillAlpha: filled ? alpha : 0 });
+    const stroke = createStroke({ penType: 'ballpoint', color, size: s, simulatePressure: false, shape: kind, fill: filled ? color : null, fillAlpha: filled ? alpha : 0, dash });
     stroke.points = densify(poly.pts, poly.closed, 0.5, 2, poly.smooth);
     fillStroke(ctx, finishStroke(stroke));
   }

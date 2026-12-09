@@ -478,6 +478,7 @@ function beginStroke(point, pointerType) {
     opacity: style.opacity,
     simulatePressure: pointerType !== 'pen',
     z: nextZ++,
+    dash: style.type === 'highlighter' ? null : style.dash,
   });
   assist?.strokeStarted(currentPage, point);
   current.recStart = audio.stamp(); // läuft eine Aufnahme? Dann merkt sich der Strich die Zeit
@@ -690,6 +691,7 @@ function shapeStrokes(drag) {
       shape: st.kind,
       fill: filled ? st.color : null,
       fillAlpha: filled ? fill.alpha : 0,
+      dash: st.dash,
     });
     stroke.points = densify(poly.pts, poly.closed, 0.5, 2.5, poly.smooth);
     return finishStroke(stroke);
@@ -1328,7 +1330,9 @@ async function scanToPage(canvas, origin = null, src = null) {
   if (!note) return;
   textEditor.finish();
   lasso.clear();
-  const fresh = { ...createPage(PDF_TEMPLATE), bg };
+  // Papierfarbe wie die Seite, von der das Blatt kommt (sonst wie die aktuelle Seite)
+  const paperOf = (origin && doc.pages.includes(origin.page) ? origin.page : doc.pages[currentIndex()])?.template?.paper;
+  const fresh = { ...createPage({ ...PDF_TEMPLATE, paper: paperOf || PDF_TEMPLATE.paper }), bg };
   const before = [...doc.pages];
   const strokes = [];
   let at;
@@ -1834,6 +1838,7 @@ function openAssistOptions() {
       { type: 'title', text: 'Wenn die Zeile fertig ist' },
       { type: 'switch', key: 'straighten', label: 'Schräge Zeilen geraderücken', hint: 'Bergauf oder bergab Geschriebenes wird waagerecht' },
       { type: 'switch', key: 'snap', label: 'Auf die Linien des Papiers setzen', hint: 'Liniert, kariert, Mathe-Heft, Millimeter: Die Schrift steht genau auf der Linie' },
+      { type: 'switch', key: 'letters', label: 'Jeden Buchstaben einzeln auf die Linie', hint: 'Auch wenn du im Wort schräg schreibst – g, p, y bleiben unter der Linie' },
       { type: 'switch', key: 'fit', label: 'An die Zeilenhöhe anpassen', hint: 'Zu große Schrift wird kleiner, damit sie zwischen die Linien passt' },
       { type: 'seg', key: 'boxes', label: 'Zeilenhöhe auf Karopapier', options: [[1, '1 Kästchen'], [2, '2 Kästchen'], [3, '3 Kästchen']], when: () => tools.assistOpts.fit },
       { type: 'note', text: 'Einmal „Rückgängig“ holt deine Original-Schrift zurück.' },

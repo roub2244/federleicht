@@ -41,6 +41,8 @@ const SORTS = [
   { id: 'created', name: 'Erstellt' },
   { id: 'title', name: 'Titel (A–Z)' },
 ];
+// Nur für Ordner: wie ein Hefter – älteste Notiz zuerst, neue kommen hinten dazu
+const BINDER = { id: 'binder', name: 'Wie ein Hefter (älteste zuerst)' };
 
 const ICON = {
   gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"/></svg>',
@@ -55,6 +57,7 @@ const ICON = {
   menu: '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   pen: '<svg viewBox="0 0 24 24"><path d="M15.5 4.5a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L8.5 19.5 4 20l.5-4.5z"/><path d="m13.5 6.5 4 4"/></svg>',
   rename: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M13.5 20H20"/></svg>',
+  binder: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 8H3.5M5 12H3.5M5 16H3.5M9 8h6M9 12h6"/></svg>',
   move: '<svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M10 13.5h5M13 11l2.5 2.5L13 16"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h2"/></svg>',
   restore: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/></svg>',
@@ -204,6 +207,9 @@ export function setupHome(api) {
   const live = () => notes.filter((n) => !n.deletedAt);
   const folderOf = (id) => folders.find((f) => f.id === id);
 
+  // Sortierung der aktuellen Ansicht: ein Ordner kann „wie ein Hefter“ sortiert sein
+  const sortOf = () => (filter.kind === 'folder' && folderOf(filter.id)?.sort === 'binder' ? 'binder' : sort);
+
   function visibleNotes() {
     let list;
     if (filter.kind === 'trash') list = notes.filter((n) => n.deletedAt);
@@ -216,7 +222,8 @@ export function setupHome(api) {
       updated: (a, b) => b.updated - a.updated,
       created: (a, b) => b.created - a.created,
       title: (a, b) => (a.title || '').localeCompare(b.title || '', 'de', { numeric: true }),
-    }[sort] || ((a, b) => b.updated - a.updated);
+      binder: (a, b) => a.created - b.created,
+    }[sortOf()] || ((a, b) => b.updated - a.updated);
     if (filter.kind === 'trash') return list.sort((a, b) => b.deletedAt - a.deletedAt);
     return list.sort(by);
   }
@@ -279,7 +286,13 @@ export function setupHome(api) {
 
     // Notizen, nach Datum gruppiert (bei Sortierung nach Datum)
     if (list.length) {
-      const groups = sort === 'title' || filter.kind === 'trash' ? [{ name: sub.length ? 'Notizen' : '', notes: list }] : groupByDate(list, sort === 'created' ? 'created' : 'updated');
+      const so = sortOf();
+      const groups =
+        so === 'binder' && filter.kind !== 'trash'
+          ? [{ name: 'Wie ein Hefter – älteste zuerst', notes: list }]
+          : so === 'title' || filter.kind === 'trash'
+            ? [{ name: sub.length ? 'Notizen' : '', notes: list }]
+            : groupByDate(list, so === 'created' ? 'created' : 'updated');
       for (const g of groups) {
         html += `<section class="h-sec">${g.name ? `<div class="h-sec-head"><span>${esc(g.name)}</span><small>${g.notes.length}</small></div>` : ''}
           <div class="${viewMode === 'list' ? 'n-list' : 'h-grid'}">${g.notes.map(viewMode === 'list' ? noteRow : noteCard).join('')}</div></section>`;
@@ -403,7 +416,7 @@ export function setupHome(api) {
 
   function noteCard(n) {
     const pages = n.pageCount || n.pageIds?.length || 1;
-    const when = filter.kind === 'trash' ? `Gelöscht ${formatDate(n.deletedAt)}` : formatDate(sort === 'created' ? n.created : n.updated);
+    const when = filter.kind === 'trash' ? `Gelöscht ${formatDate(n.deletedAt)}` : formatDate(sortOf() === 'created' || sortOf() === 'binder' ? n.created : n.updated);
     const locked = lockedNote(n);
     return `<div class="n-card${locked ? ' locked' : ''}${hiddenNote(n) ? ' sealed' : ''}${selection?.has(n.id) ? ' picked' : ''}" data-id="${n.id}">
       <div class="n-thumb"><canvas></canvas>${pages > 1 ? `<span class="n-pages">${pages}</span>` : ''}${n.favorite ? `<span class="n-star">${ICON.star}</span>` : ''}${locked ? `<span class="n-lock">${ICON.lock}</span>` : ''}${markBadge(n)}</div>
@@ -721,6 +734,11 @@ export function setupHome(api) {
       { icon: ICON.rename, label: 'Bearbeiten (Name, Farbe, Symbol)', run: () => editFolder(folder) },
       { icon: ICON.sub, label: 'Unterordner anlegen', run: () => newFolder(true, folder.id) },
       { icon: ICON.move, label: 'Verschieben', run: () => moveFolder(folder) },
+      {
+        icon: ICON.binder,
+        label: folder.sort === 'binder' ? '✓ Wie ein Hefter sortiert (älteste zuerst)' : 'Wie ein Hefter sortieren (älteste zuerst)',
+        run: () => setFolderSort(folder, folder.sort === 'binder' ? null : 'binder'),
+      },
       folder.locked
         ? { icon: ICON.unlock, label: 'Sperre entfernen', run: () => setFolderLocked(folder, false) }
         : { icon: ICON.lock, label: 'Ordner mit PIN sperren', run: () => setFolderLocked(folder, true) },
@@ -730,17 +748,32 @@ export function setupHome(api) {
   }
 
   function openSortMenu(anchor) {
-    showMenu(
-      anchor,
-      SORTS.map((s) => ({
-        label: (s.id === sort ? '✓ ' : ' ') + s.name,
-        run() {
-          sort = s.id;
-          saveJSON('homeSort', sort);
-          render();
-        },
-      }))
-    );
+    const folder = filter.kind === 'folder' ? folderOf(filter.id) : null;
+    const cur = sortOf();
+    const items = SORTS.map((s) => ({
+      label: (s.id === cur ? '✓ ' : ' ') + s.name,
+      run() {
+        sort = s.id;
+        saveJSON('homeSort', sort);
+        if (folder?.sort) setFolderSort(folder, null, true);
+        else render();
+      },
+    }));
+    if (folder) {
+      items.push('-', {
+        label: (cur === 'binder' ? '✓ ' : ' ') + BINDER.name + ' – nur dieser Ordner',
+        run: () => setFolderSort(folder, 'binder'),
+      });
+    }
+    showMenu(anchor, items);
+  }
+
+  async function setFolderSort(folder, mode, quiet = false) {
+    if (mode) folder.sort = mode;
+    else delete folder.sort;
+    await store.putFolder(folder);
+    render();
+    if (!quiet) toast(mode ? `„${folder.name}“ wie ein Hefter: älteste Notiz oben, neue kommen hinten dazu` : `„${folder.name}“ wieder normal sortiert`);
   }
 
   function openBackupMenu(anchor) {

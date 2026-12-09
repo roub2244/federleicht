@@ -2689,11 +2689,11 @@ html.text-editing .topbar .tools {
 /* Hochkant etwas enger, damit alle Knöpfe ohne Wischen in die Reihe passen */
 @media (max-width: 900px) {
   .textbar .tb-btn {
-    min-width: 36px;
-    padding: 0 4px;
+    min-width: 34px;
+    padding: 0 3px;
   }
   .textbar .tb-font {
-    width: 116px;
+    width: 104px;
     padding: 0 6px 0 11px;
   }
   .textbar .tb-size .tb-btn {
@@ -2895,6 +2895,44 @@ html.text-editing .topbar .tools {
   cursor: pointer;
 }
 
+.tp-fit {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.tp-fitn {
+  flex: 1;
+  height: 40px;
+  border: none;
+  border-radius: 12px;
+  background: var(--chip);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tp-fitn.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.tp-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 2px 4px 10px;
+  font-size: 14px;
+  color: var(--text);
+}
+.tp-hint {
+  max-width: 280px;
+  padding: 4px 6px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text);
+}
 .tp-title {
   margin: 2px 6px 8px;
   font-weight: 650;
@@ -3240,6 +3278,19 @@ html.text-editing .topbar .tools {
 
 .seg button:disabled {
   opacity: 0.4;
+}
+
+.dash-seg button {
+  min-width: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dash-seg svg {
+  width: 34px;
+  height: 8px;
+  fill: none;
+  stroke: currentColor;
 }
 
 /* ---------- Lasso: Schlinge, Rahmen, Griffe ---------- */

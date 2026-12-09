@@ -25,6 +25,7 @@
 import * as store from './store.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from './view.js';
 import { apply, multiply } from './geometry.js';
+import { paperColor } from './templates.js';
 
 const BUDGET = 60e6;          // so viele Bildpunkte dürfen gleichzeitig ausgepackt im Speicher sein
 export const MAX_IMAGE = 2400; // längere Bildseiten werden beim Einfügen verkleinert (Pixel)
@@ -252,7 +253,14 @@ function invert(m) {
 }
 
 // Bild malen (ctx ist schon auf die Seite eingestellt)
-export function drawImageItem(ctx, item) {
+// Gescannte Arbeitsblätter (Filter Scan/Schwarzweiß) bekommen die Farbe des Papiers: Ihr Weiß wird
+// zum Papier der Notiz (z. B. Grau oder Creme) statt grell weiß daraufzuliegen. Dafür erst eine
+// Fläche in Papierfarbe (deckt die Linien darunter ab), dann das Blatt "multipliziert" darüber.
+export function isScanned(item) {
+  return item?.src?.filter === 'scan' || item?.src?.filter === 'bw';
+}
+
+export function drawImageItem(ctx, item, theme = null) {
   const bmp = getBitmap(item.blobId);
   ctx.save();
   const m = item.m;
@@ -260,6 +268,12 @@ export function drawImageItem(ctx, item) {
     ctx.transform(m[0] / bmp.width, m[1] / bmp.width, m[2] / bmp.height, m[3] / bmp.height, m[4], m[5]);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
+    const tint = theme && !theme.dark && theme.paper && !/^#f{6}$/i.test(theme.paper) && isScanned(item);
+    if (tint) {
+      ctx.fillStyle = theme.paper;
+      ctx.fillRect(0, 0, bmp.width, bmp.height);
+      ctx.globalCompositeOperation = 'multiply';
+    }
     ctx.drawImage(bmp, 0, 0);
   } else {
     // Wird noch geladen (oder fehlt): helle Fläche mit Rahmen als Platzhalter
@@ -325,10 +339,14 @@ export function drawBackground(ctx, page, dark, k = 0) {
   const bmp = getBitmap(bg.blobId);
   ctx.save();
   if (dark) ctx.filter = 'invert(0.88) hue-rotate(180deg)';
+  // Gescanntes Arbeitsblatt: Grund in der Papierfarbe der Seite, das Blatt multipliziert darüber
+  // (sein Weiß wird zur Papierfarbe – auf grauem oder cremefarbenem Papier nicht grell)
+  const paper = !dark && bg.scan ? paperColor(page.template?.paper, false) : '#ffffff';
   if (!dark) {
     // Weißer Grund hinter der PDF (falls die PDF selbst durchsichtig ist)
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = paper;
     ctx.fillRect(r.x, r.y, r.w, r.h);
+    if (paper !== '#ffffff') ctx.globalCompositeOperation = 'multiply';
   }
   if (bmp) {
     ctx.imageSmoothingEnabled = true;
