@@ -10,11 +10,13 @@
 //   3. Auf die Linie setzen: Auf liniertem, kariertem und Mathe-Papier rutscht die Zeile genau
 //      auf die nächste Linie des Papiers (auf Karo-Papier: die nächste Kästchen-Linie).
 //      Schreibst du später in derselben Zeile weiter, kommt das Neue auf dieselbe Grundlinie.
-//   4. An die Zeilenhöhe anpassen: Ist die Schrift zu groß für die Zeile (oder für 1–2 Kästchen),
+//   4. Einzelne Buchstaben: Jeder Buchstabe wird für sich auf die Linie gesetzt (Unterlängen
+//      wie g, p, y bleiben unter der Linie) – auch wenn innerhalb eines Wortes schräg geschrieben.
+//   5. An die Zeilenhöhe anpassen: Ist die Schrift zu groß für die Zeile (oder für 1–2 Kästchen),
 //      wird sie passend kleiner – so steht alles ordentlich zwischen den Linien.
 //
 // Was davon passiert, stellst du im Menü der Handschrifthilfe ein (Knopf nochmal antippen),
-// siehe options(): { guide, straighten, snap, fit, boxes }.
+// siehe options(): { guide, straighten, snap, letters, fit, boxes }.
 //
 // Das Geraderücken ist ein eigener Schritt beim Rückgängigmachen: Einmal "Rückgängig"
 // stellt deine Original-Schrift wieder her.
@@ -122,19 +124,35 @@ export function setupAssist({ stage, view, doc, renderer, commit, isOn, options 
     const k = plan.k;
 
     last = { page: g.page, y: py + dy, x0: f.minX, h: f.h * k, at: Date.now() };
-    if (angle === 0 && dy === 0 && k === 1) return;
+    const whole = angle !== 0 || dy !== 0 || k !== 1;
 
     // erst um den Drehpunkt drehen und verkleinern, dann senkrecht verschieben
     const m = compose(translate(px, py + dy), scale(k), rotate(-angle), translate(-px, -py));
-    const added = strokes.map((s) => {
-      const t = transformStroke(s, m);
-      if (k === 1) return t;
-      // Kleiner machen, aber gleich dick weiterschreiben (wie mit demselben Stift)
-      t.size = s.size;
-      t.layers = null;
-      t.box = null;
-      return finishStroke(t);
-    });
+    let added = !whole
+      ? strokes
+      : strokes.map((s) => {
+          const t = transformStroke(s, m);
+          if (k === 1) return t;
+          // Kleiner machen, aber gleich dick weiterschreiben (wie mit demselben Stift)
+          t.size = s.size;
+          t.layers = null;
+          t.box = null;
+          return finishStroke(t);
+        });
+    // Danach jeden Buchstaben einzeln auf die Linie: Wer innerhalb eines Wortes schräg schreibt
+    // (oder ein Buchstabe "hüpft"), hätte sonst einen Teil unter oder über der Linie.
+    // Ziel: die Ziel-Linie des Papiers – sonst die (jetzt waagerechte) Grundlinie der Zeile.
+    let moved = false;
+    const flat = angle !== 0 || Math.abs(f.slope) < 0.03;
+    if (opts.letters !== false && flat && (plan.lineY !== null || opts.straighten)) {
+      const target = plan.lineY ?? py + dy;
+      const res = alignLetters(added, target, f.h * k);
+      if (res) {
+        added = res;
+        moved = true;
+      }
+    }
+    if (!whole && !moved) return;
     commit([{ page: g.page, added, removed: strokes }], k !== 1 ? 'Handschrift an die Zeile angepasst' : 'Handschrift geradegerückt');
   }
 
@@ -230,6 +248,144 @@ export function setupAssist({ stage, view, doc, renderer, commit, isOn, options 
       drawGuide();
     },
   };
+}
+
+// ---------- Einzelne Buchstaben auf die Linie ----------
+// strokes: die (schon geradegerückten) Striche einer Zeile, target: y der Linie, h: Buchstabenhöhe.
+// Ergebnis: neue Striche (Buchstaben senkrecht verschoben) oder null, wenn nichts zu tun ist.
+//
+// 1. Striche zu Buchstaben bündeln: was sich waagerecht überlappt (t-Strich, i-Punkt, Umlaut)
+// 2. Grundlinie jedes Buchstabens: die tiefsten Stellen (Unterlängen bei breiten Schreibschrift-
+//    Wörtern zählen nicht, siehe letterBase)
+// 3. Unterlängen (g, j, p, q, y) erkennen: deutlich tiefer als die Nachbarn -> die bekommen
+//    die Grundlinie der Nachbarn, damit die Unterlänge unter der Linie bleibt
+// 4. Jeden Buchstaben so verschieben, dass seine Grundlinie auf der Linie steht
+export function alignLetters(strokes, target, h) {
+  if (strokes.length < 2 || !(h > 0)) return null;
+  const items = strokes.map((s) => ({ s, b: boxOfPoints(s.points) })).filter((x) => x.b);
+  if (items.length < 2) return null;
+  items.sort((a, b) => a.b.minX - b.b.minX);
+  // 1. Bündeln
+  const clusters = [];
+  for (const it of items) {
+    const ih = it.b.maxY - it.b.minY;
+    const small = ih < h * 0.3 && it.b.maxX - it.b.minX < h * 0.6;
+    const cx = (it.b.minX + it.b.maxX) / 2;
+    let home = null;
+    for (const c of clusters) {
+      const ov = Math.min(c.maxX, it.b.maxX) - Math.max(c.minX, it.b.minX);
+      const narrow = Math.min(c.maxX - c.minX, it.b.maxX - it.b.minX) || 1;
+      if ((small && cx >= c.minX - h * 0.15 && cx <= c.maxX + h * 0.15) || ov > narrow * 0.45) home = c;
+    }
+    if (!home) {
+      home = { items: [], minX: it.b.minX, maxX: it.b.maxX };
+      clusters.push(home);
+    }
+    home.items.push({ ...it, small });
+    home.minX = Math.min(home.minX, it.b.minX);
+    home.maxX = Math.max(home.maxX, it.b.maxX);
+  }
+  // 2. Grundlinie je Buchstabe
+  for (const c of clusters) {
+    const main = c.items.filter((x) => !x.small);
+    c.base = letterBase((main.length ? main : c.items).map((x) => x.s), h);
+    c.cx = (c.minX + c.maxX) / 2;
+    c.bottom = Math.max(...c.items.map((x) => x.b.maxY));
+    c.top = Math.min(...(main.length ? main : c.items).map((x) => x.b.minY));
+    c.height = c.bottom - Math.min(...c.items.map((x) => x.b.minY));
+  }
+  // 3. Unterlängen: deutlich tiefer als die Nachbarn links und rechts (Verbindungslinie der beiden,
+  //    damit es auch in einem schräg geschriebenen Wort stimmt). Ihre Grundlinie = die der Nachbarn.
+  const between = (i, ok) => {
+    let l = i - 1, r = i + 1;
+    while (l >= 0 && !ok(clusters[l])) l--;
+    while (r < clusters.length && !ok(clusters[r])) r++;
+    let L = clusters[l], R = clusters[r];
+    if (!L && !R) return null;
+    if (!L || !R) {
+      // nur auf einer Seite Nachbarn: mit den zwei nächsten weiterziehen (am Wortanfang/-ende)
+      const step = L ? -1 : 1;
+      let j = (L ? l : r) + step;
+      while (j >= 0 && j < clusters.length && !ok(clusters[j])) j += step;
+      const A = L || R, B = clusters[j];
+      if (!B) return A.base;
+      [L, R] = A.cx < B.cx ? [A, B] : [B, A];
+    }
+    return L.base + ((R.base - L.base) * (clusters[i].cx - L.cx)) / (R.cx - L.cx || 1);
+  };
+  clusters.forEach((c, i) => {
+    const n = between(i, () => true);
+    // Nur ein hoher Buchstabe kann eine Unterlänge haben (g, p, y sind höher als a, o, e).
+    // Ein normaler Buchstabe, der nur tiefer geschrieben ist, wird dagegen hochgesetzt.
+    // Hat letterBase den Bauch schon gefunden (Unterlänge hängt sichtbar darunter, wie beim g),
+    // stimmt seine eigene Grundlinie – dann nicht die der Nachbarn nehmen.
+    const found = c.bottom - c.base > h * 0.3;
+    c.desc = n !== null && !found && c.base - n > h * 0.32 && c.height > h * 1.3;
+  });
+  // Mittellänge (Höhe von a, e, o …) aus den normalen Buchstaben – die kleineren Werte, damit
+  // Oberlängen (b, d, h, l …) nicht stören
+  const bodies = clusters.filter((c) => !c.desc).map((c) => c.base - c.top).sort((a, b) => a - b);
+  const xh = bodies.length >= 2 ? bodies[Math.floor((bodies.length - 1) * 0.3)] : null;
+  clusters.forEach((c, i) => {
+    const n = c.desc ? between(i, (o) => !o.desc) : null;
+    c.local = n ?? c.base;
+    // Unterlänge, die tiefer geschrieben wurde (ganzes g zu tief): Der Bauch beginnt oben auf
+    // Mittellänge – also Grundlinie = Oberkante + Mittellänge. Nur wenn das nah an den Nachbarn
+    // liegt (ein f mit Oberlänge käme dabei deutlich zu hoch heraus -> dann die Nachbarn).
+    if (c.desc && n !== null && xh) {
+      const own = c.top + xh;
+      if (own - n > -h * 0.35 && own - n < h) c.local = own;
+    }
+  });
+  // 4. Verschieben (höchstens gut eine Buchstabenhöhe – mehr ist eher Absicht)
+  let any = false;
+  const out = [];
+  for (const c of clusters) {
+    let d = target - c.local;
+    if (Math.abs(d) > h * 1.25) d = 0;
+    if (Math.abs(d) < Math.max(0.4, h * 0.04)) d = 0;
+    if (d) any = true;
+    for (const x of c.items) out.push(d ? transformStroke(x.s, translate(0, d)) : x.s);
+  }
+  if (!any) return null;
+  // gleiche Reihenfolge wie vorher (z-Nummern bleiben ja gleich)
+  const index = new Map(strokes.map((s, i) => [s, i]));
+  const result = new Array(strokes.length);
+  let k = 0;
+  for (const c of clusters) for (const x of c.items) result[index.get(x.s)] = out[k++];
+  return result.map((r, i) => r || strokes[i]);
+}
+
+// Grundlinie eines Buchstabens (oder Wortes): Die tiefste Stelle je schmalem Streifen;
+// davon der Median der Streifen, die nicht deutlich tiefer hängen (Unterlängen im Wort).
+function letterBase(strokes, h) {
+  const bin = Math.max(1, h * 0.5);
+  const low = new Map();
+  for (const s of strokes) {
+    for (const p of s.points) {
+      const k = Math.floor(p[0] / bin);
+      if (!(low.get(k) >= p[1])) low.set(k, p[1]);
+    }
+  }
+  const ys = [...low.values()];
+  if (ys.length <= 2) return Math.max(...ys);
+  const med = median(ys);
+  const keep = ys.filter((y) => y <= med + h * 0.25);
+  // die tiefsten der "normalen" Streifen: so steht der Buchstabe auf der Linie, statt hineinzuhängen
+  keep.sort((a, b) => b - a);
+  return keep[Math.min(keep.length - 1, Math.floor(keep.length * 0.25))];
+}
+
+function boxOfPoints(points) {
+  if (!points?.length) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of points) {
+    if (p[0] < minX) minX = p[0];
+    if (p[0] > maxX) maxX = p[0];
+    if (p[1] < minY) minY = p[1];
+    if (p[1] > maxY) maxY = p[1];
+  }
+  return { minX, minY, maxX, maxY };
 }
 
 // ---------- Grundlinie schätzen ----------

@@ -33,6 +33,7 @@ import { paperColor } from './templates.js';
 import { mathPopHTML, shift } from './mathkeys.js';
 
 const ICON = {
+  lines: '<svg viewBox="0 0 24 24"><path d="M3 5.5h18M3 18.5h18" stroke-width="1.3" opacity=".5"/><path d="M5 18.5 9 7l4 11.5M6.4 14.5h5.2" stroke-width="1.9"/><path d="M18 8v9M16.2 9.8 18 8l1.8 1.8M16.2 15.2 18 17l1.8-1.8" stroke-width="1.5"/></svg>',
   move: '<svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>',
   bold: '<svg viewBox="0 0 24 24"><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z" stroke-width="2.4"/></svg>',
   italic: '<svg viewBox="0 0 24 24"><path d="M10 5h8M6 19h8M14 5l-4 14"/></svg>',
@@ -101,6 +102,7 @@ export function setupTextEditor({ stage, view, doc, renderer, tools, onCommit, o
       <button class="tb-btn tb-size-val" data-pop="size">14</button>
       <button class="tb-btn" data-act="bigger" aria-label="größer">${ICON.plus}</button>
     </div>
+    <button class="tb-btn tb-lines" data-act="lines" title="Schrift passend zu den Linien des Papiers">${ICON.lines}</button>
     <span class="tb-sep"></span>
     <button class="tb-btn" data-act="bold" title="Fett">${ICON.bold}</button>
     <button class="tb-btn" data-act="italic" title="Kursiv">${ICON.italic}</button>
@@ -135,6 +137,7 @@ export function setupTextEditor({ stage, view, doc, renderer, tools, onCommit, o
     if (act === 'done') return commit();
     if (act === 'delete') return commit({ remove: true });
     if (act === 'smaller' || act === 'bigger') return stepSize(act === 'bigger' ? 1 : -1);
+    if (act === 'lines') return fitToLines();
     if (act === 'align') {
       const next = { left: 'justifyCenter', center: 'justifyRight', right: 'justifyLeft' }[currentState().align];
       return command(next);
@@ -200,7 +203,16 @@ export function setupTextEditor({ stage, view, doc, renderer, tools, onCommit, o
       ).join('')}</div>`;
       requestAnimationFrame(() => pop.querySelector('.tp-item.on')?.scrollIntoView({ block: 'center' }));
     } else if (kind === 'size') {
-      pop.innerHTML = `<div class="tp-sizes">${SIZES_PT.map(
+      const L = paperLines(session.page.template);
+      const fitRow = L
+        ? `<div class="tp-title">Passend zu den Linien</div>
+          <div class="tp-fit">${(L.kind === 'grid' ? [1, 2, 3] : [1, 2])
+            .map((n) => `<button class="tp-fitn${fitCount(L) === n ? ' on' : ''}" data-fitn="${n}">${n} ${L.kind === 'grid' ? (n === 1 ? 'Kästchen' : 'Kästchen') : n === 1 ? 'Linie' : 'Linien'}</button>`)
+            .join('')}</div>
+          <label class="tp-switch"><span>Neue Textfelder gleich passend</span><input type="checkbox" class="switch" data-autofit ${tools.text.autoFit ? 'checked' : ''}/></label>
+          <div class="tp-title">Größe</div>`
+        : '';
+      pop.innerHTML = `${fitRow}<div class="tp-sizes">${SIZES_PT.map(
         (s) => `<button class="tp-size${Math.abs(s * PT - st.size) < 0.1 ? ' on' : ''}" data-size="${s}">${s}</button>`
       ).join('')}</div>`;
     } else if (kind === 'color') {
@@ -236,6 +248,13 @@ export function setupTextEditor({ stage, view, doc, renderer, tools, onCommit, o
     pop.innerHTML = '';
   }
 
+  pop.addEventListener('change', (e) => {
+    if (e.target.matches('[data-autofit]')) {
+      tools.text.autoFit = e.target.checked;
+      saveTools(tools);
+    }
+  });
+
   pop.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn || !session) return;
@@ -262,6 +281,12 @@ export function setupTextEditor({ stage, view, doc, renderer, tools, onCommit, o
       saveTools(tools);
       command('fontName', fontCss(d.font));
       closePop();
+    } else if (d.fitn) {
+      const L = paperLines(session.page.template);
+      if (L) tools.text[L.kind === 'grid' ? 'fitGrid' : 'fitLines'] = Number(d.fitn);
+      saveTools(tools);
+      fitToLines();
+      closePop();
     } else if (d.size) {
       setSize(Number(d.size) * PT);
       closePop();
@@ -283,10 +308,88 @@ export function setupTextEditor({ stage, view, doc, renderer, tools, onCommit, o
     }
   });
 
+  // Farbe: Ist nichts markiert, bekommt das GANZE Textfeld die Farbe (und alles, was du weiter
+  // tippst). Nur markierter Text wird einzeln umgefärbt. (Vorher galt die Farbe ohne Markierung nur
+  // für die nächsten Buchstaben – und ging verloren, sobald man woanders hintippte.)
   function setColor(hex) {
     tools.text.c = hex;
     saveTools(tools);
-    command('foreColor', showColor(hex));
+    wholeIfNothingSelected(() => command('foreColor', showColor(hex)));
+  }
+
+  function wholeIfNothingSelected(run) {
+    restoreSelection();
+    const sel = getSelection();
+    const edit = session?.edit;
+    if (!edit || !sel.isCollapsed || !edit.textContent.trim()) return run();
+    const all = document.createRange();
+    all.selectNodeContents(edit);
+    sel.removeAllRanges();
+    sel.addRange(all);
+    savedRange = all.cloneRange();
+    run();
+    // Cursor wieder ans Ende (dort tippt man weiter – mit derselben Farbe/Größe)
+    const end = document.createRange();
+    end.selectNodeContents(edit);
+    end.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(end);
+    savedRange = end.cloneRange();
+    updateBar();
+  }
+
+  // ---------- Schrift passend zu den Linien des Papiers ----------
+  // Ein Klick: Die Zeilen des Textfelds sind genau so hoch wie die Linien (oder 1–3 Kästchen),
+  // und die Schrift steht auf den Linien. Wie viele Linien/Kästchen: im Größen-Menü einstellbar.
+  function fitCount(L) {
+    return L.kind === 'grid' ? tools.text.fitGrid || 2 : tools.text.fitLines || 1;
+  }
+  function lineFit(page) {
+    const L = paperLines(page.template);
+    if (!L) return null;
+    return { L, size: (L.step * fitCount(L)) / LINE_HEIGHT };
+  }
+  // Abstand Oberkante des Textfelds -> erste Grundlinie bei Schriftgröße size
+  function firstBaseline(size, w) {
+    const tmp = createTextItem({ x: 0, y: 0, w, z: 0, style: { ...tools.text, s: size } });
+    return layoutText(tmp).lines[0]?.baseline ?? size;
+  }
+  function fitToLines() {
+    if (!session) return;
+    const fit = lineFit(session.page);
+    if (!fit) {
+      showHint('Auf leerem Papier gibt es keine Linien – wähl eine Vorlage mit Linien oder Kästchen');
+      return;
+    }
+    const { L, size } = fit;
+    // Ganze Box auf einmal (ohne execCommand: das lässt große Schriften manchmal unverändert)
+    for (const el of session.edit.querySelectorAll('font[size], [style*="font-size"]')) {
+      el.removeAttribute('size');
+      el.style.fontSize = `${size}px`;
+    }
+    tools.text.s = size;
+    saveTools(tools);
+    afterChange();
+    pendingSize = size;
+    session.base = size;
+    session.edit.style.fontSize = `${size}px`;
+    session.edit.style.setProperty('--indent', `${LIST_INDENT * size}px`);
+    // Erste Zeile auf die nächste Linie setzen
+    const off = firstBaseline(size, session.w);
+    const n = Math.max(0, Math.round((session.y + off - L.y0) / L.step));
+    session.y = Math.max(0, L.y0 + n * L.step - off);
+    session.firstH = LINE_HEIGHT * size;
+    place();
+    updateBar();
+  }
+  function showHint(text) {
+    pop.innerHTML = `<div class="tp-hint">${text}</div>`;
+    pop.hidden = false;
+    popKind = 'hint';
+    const b = bar.querySelector('.tb-lines').getBoundingClientRect();
+    const w = pop.offsetWidth;
+    pop.style.left = `${Math.min(window.innerWidth - w - 8, Math.max(8, b.left + b.width / 2 - w / 2))}px`;
+    pop.style.top = `${b.bottom + 8}px`;
   }
 
   // ---------- Was ist an der Cursor-Stelle eingestellt? ----------
@@ -595,7 +698,7 @@ export function setupTextEditor({ stage, view, doc, renderer, tools, onCommit, o
   // Fertig: Eingabefeld auslesen und als Textfeld auf die Seite legen
   function commit({ remove = false } = {}) {
     if (!session) return;
-    const { page, item, isNew, wrap, edit, x, y, w, ind, h } = session;
+    const { page, item, isNew, wrap, edit, x, y, w, ind, h, base } = session;
     useInk();
     const paras = remove ? [] : readParas(edit);
     session = null;
@@ -607,12 +710,12 @@ export function setupTextEditor({ stage, view, doc, renderer, tools, onCommit, o
     delete item.editing;
     onEditingChange(false);
 
-    const next = updateTextBox({ ...item, x, y, w, ind: ind > 0 ? ind : undefined, h: h > 0 ? h : undefined, paras: paras.length ? paras : item.paras.slice(0, 1), box: null });
+    const next = updateTextBox({ ...item, base: base || item.base, x, y, w, ind: ind > 0 ? ind : undefined, h: h > 0 ? h : undefined, paras: paras.length ? paras : item.paras.slice(0, 1), box: null });
     delete next.editing;
     if (!next.ind) delete next.ind;
     if (!next.h) delete next.h;
     const empty = remove || paras.length === 0 || isEmptyText(next);
-    const changed = isNew || JSON.stringify([x, y, w, ind || 0, h || 0, paras]) !== JSON.stringify([item.x, item.y, item.w, item.ind || 0, item.h || 0, item.paras]);
+    const changed = isNew || JSON.stringify([x, y, w, ind || 0, h || 0, next.base, paras]) !== JSON.stringify([item.x, item.y, item.w, item.ind || 0, item.h || 0, item.base, item.paras]);
     if (empty) onCommit(page, isNew ? null : item, null);
     else if (changed) onCommit(page, isNew ? null : item, next);
     renderer.requestRender();
@@ -649,6 +752,16 @@ export function setupTextEditor({ stage, view, doc, renderer, tools, onCommit, o
       if (!width && w < 200) {
         w = 200;
         x = Math.max(10, PAGE_WIDTH - 30 - w);
+      }
+      // „Neue Textfelder gleich passend“: Schrift so groß wie die Linien, erste Zeile auf der Linie unter dem Finger
+      const fit = tools.text.autoFit && !topAligned ? lineFit(page) : null;
+      if (fit) {
+        style.s = fit.size;
+        const off = firstBaseline(fit.size, w);
+        const n = Math.max(0, Math.ceil((y - fit.L.y0) / fit.L.step - 0.15));
+        const item = createTextItem({ x, y: Math.max(0, fit.L.y0 + n * fit.L.step - off), w, z, style });
+        open(page, item, { isNew: true });
+        return;
       }
       // Angetippt: Die erste Zeile soll dort stehen, wo du getippt hast
       const top = topAligned ? y : y - size * 0.75;

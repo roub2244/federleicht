@@ -77,7 +77,7 @@ const DEFAULTS = {
   assist: false,          // Handschrifthilfe: Zeilen geraderücken, Hilfslinie (siehe assist.js)
   // Einstellungen der Handschrifthilfe: Hilfslinie, geraderücken, auf Papierlinien setzen,
   // an die Zeilenhöhe anpassen, Zeilenhöhe auf Karopapier (Kästchen)
-  assistOpts: { guide: true, straighten: true, snap: true, fit: true, boxes: 2 },
+  assistOpts: { guide: true, straighten: true, snap: true, letters: true, fit: true, boxes: 2 },
   graph: false,           // Graph-Stift: Achsen und skizzierte Kurven werden sauber (siehe graph.js)
   graphOpts: { marks: true, curves: true },
   recent: [],             // zuletzt benutzte eigene Farben

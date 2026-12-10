@@ -58,8 +58,8 @@ function styleOf(stroke) {
 }
 
 // Einen neuen, leeren Strich anlegen
-export function createStroke({ tool = 'pen', penType = 'ballpoint', color, size, opacity = 1, simulatePressure, z = 0, shape = null, fill = null, fillAlpha = 0 }) {
-  return {
+export function createStroke({ tool = 'pen', penType = 'ballpoint', color, size, opacity = 1, simulatePressure, z = 0, shape = null, fill = null, fillAlpha = 0, dash = null }) {
+  const stroke = {
     v: STROKE_VERSION,  // Version (siehe STROKE_VERSION): ab 2 ohne doppelte Glättung
     shape,              // Form (z. B. 'rect', 'circle') oder null = freihand (siehe shapes.js)
     fill,               // Füllfarbe einer geschlossenen Form (oder null)
@@ -75,6 +75,46 @@ export function createStroke({ tool = 'pen', penType = 'ballpoint', color, size,
     layers: null,       // fertige Formen zum Zeichnen: [{ path: Path2D, alpha }]
     box: null,          // umgebendes Rechteck {minX, minY, maxX, maxY}
   };
+  if (dash === 'dash' || dash === 'dot') stroke.dash = dash; // gestrichelt / gepunktet (sonst durchgezogen)
+  return stroke;
+}
+
+// ---------- Gestrichelt und gepunktet ----------
+// Der Strich wird entlang seiner Länge in Stücke geteilt; jedes "an"-Stück wird wie ein eigener
+// kleiner Strich gemalt (mit runden Enden). Länge der Striche und Lücken wächst mit der Dicke.
+export function dashPattern(dash, size) {
+  if (dash === 'dot') return { on: 0.01, off: Math.max(2.2, size * 2.6) };
+  return { on: Math.max(5, size * 4.5), off: Math.max(3.5, size * 2.8) };
+}
+
+function dashChunks(points, dash, size) {
+  const { on, off } = dashPattern(dash, size);
+  const chunks = [];
+  let cur = [points[0]];
+  let drawing = true;
+  let left = on; // Rest des aktuellen Stücks
+  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[2] ?? 0.5) + ((b[2] ?? 0.5) - (a[2] ?? 0.5)) * t];
+  for (let i = 1; i < points.length; i++) {
+    let a = points[i - 1];
+    const b = points[i];
+    let seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    while (seg > left) {
+      const p = lerp(a, b, left / seg);
+      if (drawing) {
+        cur.push(p);
+        chunks.push(cur);
+        cur = null;
+      } else cur = [p];
+      seg -= left;
+      a = p;
+      drawing = !drawing;
+      left = drawing ? on : off;
+    }
+    left -= seg;
+    if (drawing) cur.push(b);
+  }
+  if (drawing && cur && cur.length) chunks.push(cur);
+  return chunks;
 }
 
 // Schräge Feder: Der Druck wird je nach Schreibrichtung etwas kleiner oder größer.
@@ -167,6 +207,17 @@ export const STROKE_VERSION = 2;
 // Alles weiter vorne bleibt Pixel für Pixel gleich. Darum muss renderer.js beim Schreiben
 // nur das kleine Stück am Ende neu malen (siehe tailBox) – auch bei riesigen Strichen schnell.
 export function buildPath(stroke, { live = false } = {}) {
+  if (stroke.dash && stroke.points.length > 1 && stroke.tool !== 'highlighter') {
+    const layers = [];
+    let box = null;
+    for (const pts of dashChunks(stroke.points, stroke.dash, stroke.size)) {
+      const part = buildPath({ ...stroke, dash: null, points: pts.length > 1 ? pts : [pts[0], pts[0]], v: 2 });
+      layers.push(...part.layers);
+      if (part.box) box = box ? unionBox(box, part.box) : part.box;
+    }
+    // track: null -> beim Schreiben wird der ganze Strich neu gemalt (kein Zucken an den Lücken)
+    return { layers, box, track: null, maxSize: stroke.size, startTaper: 0, endTaper: 0, smoothRadius: 0 };
+  }
   const style = styleOf(stroke);
   const isShape = Boolean(stroke.shape);
   const modern = stroke.v >= 2;
@@ -392,7 +443,7 @@ export function highlighterColor(hex, opacity, paper = '#ffffff') {
 export function fillStroke(ctx, stroke, built = stroke) {
   // Textfelder liegen mit in der Liste der Striche, malen sich aber selbst (siehe text.js)
   if (stroke.tool === 'text') return drawText(ctx, stroke);
-  if (stroke.tool === 'image') return drawImageItem(ctx, stroke);
+  if (stroke.tool === 'image') return drawImageItem(ctx, stroke, inkTheme);
   if (stroke.tool === 'fill') return drawFill(ctx, stroke, displayColor(stroke.color));
   // Frisch geladene Striche bekommen ihre Form erst, wenn sie zum ersten Mal zu sehen sind
   if (!built.layers && built === stroke && stroke.points.length) finishStroke(stroke);
