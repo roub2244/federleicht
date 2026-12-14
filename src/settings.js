@@ -101,6 +101,8 @@ export function openSettings({ onChange } = {}) {
           <input type="checkbox" class="switch" data-st="fingerDraw" ${P.fingerDraw ? 'checked' : ''} /></label>
         <label class="switch-row st-row"><span><b>Mit dem Finger auswählen</b><small>Das Lasso auch mit dem Finger ziehen</small></span>
           <input type="checkbox" class="switch" data-st="fingerSelect" ${P.fingerSelect ? 'checked' : ''} /></label>
+        <label class="switch-row st-row"><span><b>Seitlich über den Rand scrollen</b><small>Das Blatt mit einem Finger nach links oder rechts schieben – so schreibst du am Rand bequemer in der Mitte. Senkrechtes Scrollen bleibt gerade.</small></span>
+          <input type="checkbox" class="switch" data-st="sideScroll" ${P.sideScroll ? 'checked' : ''} /></label>
       </section>
       <section class="st-sec">
         <h3>Stundenplan</h3>
@@ -154,7 +156,7 @@ export function openSettings({ onChange } = {}) {
           tt.timetable().abWeeks = el.checked;
           tt.save();
           render(card);
-        } else if (['breaks', 'fullTeacher', 'scanAuto', 'fingerDraw', 'fingerSelect'].includes(k)) setPref(k, el.checked);
+        } else if (['breaks', 'fullTeacher', 'scanAuto', 'fingerDraw', 'fingerSelect', 'sideScroll'].includes(k)) setPref(k, el.checked);
         changed(k);
       });
       card.addEventListener('input', (e) => {

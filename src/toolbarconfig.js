@@ -40,6 +40,7 @@ export const SECTIONS = [
       { id: 'laser', name: 'Laserpointer', sel: '[data-tool="laser"]', group: 'show', off: true },
       { id: 'assist', name: 'Handschrifthilfe', sel: '#btn-assist', group: 'help', off: true },
       { id: 'convert', name: 'Handschrift zu Text', sel: '#btn-convert', group: 'help', off: true },
+      { id: 'zoompad', name: 'Schreibfeld (groß schreiben)', sel: '#btn-zoompad', group: 'help', off: true },
       { id: 'math', name: 'Mathe-Hilfe', sel: '#btn-math', group: 'help', off: true },
       { id: 'plot', name: 'Funktion zeichnen', sel: '#btn-plot', group: 'help', off: true },
       { id: 'graph', name: 'Graph-Stift', sel: '#btn-graph', group: 'help', off: true },

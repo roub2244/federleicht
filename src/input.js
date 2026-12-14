@@ -88,6 +88,8 @@ export function setupInput(canvas, app) {
   const touches = new Map(); // aktive Finger: pointerId -> [x, y]
   const ignored = new Set(); // als Handballen erkannte Berührungen
   let rulerGesture = false;  // die Finger bewegen gerade das Lineal (siehe ruler.js)
+  let panAxis = null;        // ein Finger: senkrecht ('v'), seitlich ('h') oder frei – nur bei „seitlich scrollen“
+  const sideOn = () => app.view.sideRoom > 0;
 
   // "Pointer Capture": alle weiteren Events dieses Stifts/Fingers kommen bei uns an,
   // auch wenn er kurz über den Rand der Zeichenfläche rutscht.
@@ -517,6 +519,7 @@ export function setupInput(canvas, app) {
         multiTouch = false;
         flingSamples = [];
         fingerTap = { id, x: e.clientX, y: e.clientY, t: e.timeStamp };
+        panAxis = { x: e.clientX, y: e.clientY, axis: null };
       } else {
         multiTouch = true;
         fingerTap = null;
@@ -547,6 +550,7 @@ export function setupInput(canvas, app) {
       }
       fingerTap = null;
       const lockedSwipe = lockAnchor?.engaged;
+      panAxis = null;
       lockAnchor = null;
       // Letzter Finger losgelassen: Wie schnell war er zuletzt? -> mit Schwung weiterrollen
       if (touches.size === 0 && !multiTouch && e.type === 'pointerup') {
@@ -558,9 +562,14 @@ export function setupInput(canvas, app) {
           const vx = (b.x - a.x) / dt;
           const vy = (b.y - a.y) / dt;
           if (app.isLocked()) {
-            // gesperrt: nur senkrecht weiterrollen, und nur nach einem echten Wisch
-            if (lockedSwipe && Math.abs(vy) > 0.25) app.fling(0, vy);
-          } else if (Math.hypot(vx, vy) > 0.25) app.fling(vx, vy);
+            // gesperrt: nur in die Richtung des Wischs weiterrollen, und nur nach einem echten Wisch
+            if (lockedSwipe === 'h' && Math.abs(vx) > 0.25) app.fling(vx, 0);
+            else if (lockedSwipe && lockedSwipe !== 'h' && Math.abs(vy) > 0.25) app.fling(0, vy);
+          } else if (Math.hypot(vx, vy) > 0.25) {
+            // Seitlich scrollen an: beim senkrechten Wisch nicht zur Seite rutschen
+            const axis = !multiTouch && sideOn() ? panAxis?.axis : null;
+            app.fling(axis === 'v' ? 0 : vx, axis === 'h' ? 0 : vy);
+          }
         }
       }
       return 'Finger';
@@ -592,16 +601,39 @@ export function setupInput(canvas, app) {
       if (!lockAnchor.engaged) {
         const dx = after.cx - lockAnchor.cx;
         const dy = after.cy - lockAnchor.cy;
+        // Seitlich scrollen an: ein klarer Wisch zur Seite schiebt das Blatt zur Seite
+        if (sideOn() && Math.abs(dx) >= LOCK_DEADZONE && Math.abs(dx) > Math.abs(dy) * 1.3) {
+          lockAnchor.engaged = 'h';
+          app.panBy(dx, 0);
+          return 'Scrollen (gesperrt: 2 Finger, seitlich)';
+        }
         if (Math.abs(dy) < LOCK_DEADZONE || Math.abs(dy) < Math.abs(dx) * 1.3) return 'Gesperrt (wartet auf Wisch)';
-        lockAnchor.engaged = true;
+        lockAnchor.engaged = 'v';
         app.panBy(0, dy); // den Weg bis hierher nachholen
         return 'Scrollen (gesperrt: 2 Finger, senkrecht)';
+      }
+      if (lockAnchor.engaged === 'h') {
+        app.panBy(after.cx - before.cx, 0);
+        return 'Scrollen (gesperrt: 2 Finger, seitlich)';
       }
       app.panBy(0, after.cy - before.cy);
       return 'Scrollen (gesperrt: 2 Finger, senkrecht)';
     }
 
-    app.panBy(after.cx - before.cx, after.cy - before.cy); // Mitte bewegt -> verschieben
+    let dx = after.cx - before.cx;
+    let dy = after.cy - before.cy;
+    // Seitlich scrollen an: Ein Finger rollt entweder senkrecht ODER seitlich (je nachdem, wie der
+    // Wisch anfängt) – so rutscht das Blatt beim normalen Scrollen nicht aus Versehen zur Seite.
+    if (touches.size === 1 && !multiTouch && sideOn() && panAxis) {
+      if (!panAxis.axis) {
+        const tx = after.cx + (rect.left - panAxis.x);
+        const ty = after.cy + (rect.top - panAxis.y);
+        if (Math.hypot(tx, ty) > 14) panAxis.axis = Math.abs(tx) > Math.abs(ty) * 1.5 ? 'h' : Math.abs(ty) > Math.abs(tx) * 1.2 ? 'v' : 'free';
+      }
+      if (panAxis.axis === 'v' || !panAxis.axis) dx = 0;
+      if (panAxis.axis === 'h') dy = 0;
+    }
+    app.panBy(dx, dy); // Mitte bewegt -> verschieben
     if (before.dist > 0 && after.dist > 0) {
       app.zoomAt(after.cx, after.cy, after.dist / before.dist); // Abstand geändert -> zoomen
     }
