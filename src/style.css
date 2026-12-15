@@ -2616,8 +2616,13 @@ body {
 
 .toast.show {
   opacity: 1;
-  pointer-events: auto;
+  /* Die Meldung selbst lässt Stift und Finger durch (darunter kann man weiter schreiben),
+     nur ihr Knopf (z. B. „Rückgängig“) ist antippbar */
+  pointer-events: none;
   transform: translate(-50%, 0);
+}
+.toast.show button {
+  pointer-events: auto;
 }
 
 .toast button {
@@ -9141,4 +9146,165 @@ html.in-pane.pane-R.drop-edge body::after {
 }
 .st-tip {
   margin-top: 4px;
+}
+
+/* ---------- Großes Schreibfeld (zoompad.js) ---------- */
+/* Unten, aber mit Abstand zum unteren Rand (die Samsung-Taskleiste kann dort liegen) */
+.zp {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  z-index: 6;
+  height: clamp(190px, 34%, 340px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--bar);
+  box-shadow: 0 10px 34px rgba(10, 16, 34, 0.28), 0 1px 3px rgba(10, 16, 34, 0.12);
+  overflow: hidden;
+  animation: zp-in 0.2s ease;
+}
+@keyframes zp-in {
+  from { opacity: 0; transform: translateY(16px); }
+}
+.zp-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.zp-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  color: var(--text);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.zp-title svg,
+.zp-btn svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.zp-title svg {
+  color: var(--accent);
+}
+.zp-btn {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  min-width: 40px;
+  padding: 0 10px;
+  justify-content: center;
+  border: none;
+  border-radius: 11px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.zp-btn:active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.zp-close {
+  margin-left: 4px;
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+}
+.zp-sep {
+  flex: 0 0 1px;
+  height: 22px;
+  margin: 0 4px;
+  background: var(--line);
+}
+.zp-area {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.zp-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  touch-action: none;
+}
+/* Rechter Teil: hier hineinschreiben -> der Rahmen rückt weiter */
+.zp-next {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 28%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 10px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 7%, transparent));
+  border-left: 1.5px dashed color-mix(in srgb, var(--accent) 35%, transparent);
+  color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.zp-next svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Rahmen auf dem Blatt: zeigt, wohin die Schrift kommt (lässt Stift und Finger durch) */
+.zp-frame {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.zp-grip {
+  position: absolute;
+  left: -15px;
+  top: -15px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  pointer-events: auto;
+  touch-action: none;
+  box-shadow: 0 0 0 2px var(--bar), 0 2px 6px rgba(30, 40, 90, 0.3);
+}
+.zp-grip svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+@media (max-width: 900px) {
+  .zp-btn span {
+    display: none;
+  }
 }

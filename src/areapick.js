@@ -9,6 +9,7 @@
 //           oder { action: 'id' } (ein Knopf in der Leiste, z. B. "Ganze Seite")
 //           oder null (abgebrochen)
 //   Mit { tap: true } genügt Antippen: result = { page, index, point: [x, y] } (Seiten-Koordinaten)
+//   Mit { either: true } geht beides: Rahmen ziehen (rect) oder antippen (point)
 
 const CLOSE = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const MIN_SIZE = 14; // kleiner (Bildschirm-Pixel) zählt als Antippen, nicht als Rahmen
@@ -16,7 +17,7 @@ const MIN_SIZE = 14; // kleiner (Bildschirm-Pixel) zählt als Antippen, nicht al
 export function setupAreaPick({ stage, view, doc, onChange }) {
   let session = null; // { resolve, bar, rect, start, end, index }
 
-  function start({ title, hint, icon = '', actions = [], tap = false }) {
+  function start({ title, hint, icon = '', actions = [], tap = false, either = false }) {
     cancel();
     return new Promise((resolve) => {
       const bar = document.createElement('div');
@@ -37,7 +38,7 @@ export function setupAreaPick({ stage, view, doc, onChange }) {
         if (a === 'cancel') return finish(null);
         finish({ action: a });
       });
-      session = { resolve, bar, rect, start: null, end: null, index: -1, tap };
+      session = { resolve, bar, rect, start: null, end: null, index: -1, tap, either };
       onChange?.(true);
     });
   }
@@ -84,6 +85,10 @@ export function setupAreaPick({ stage, view, doc, onChange }) {
     }
     if (Math.abs(ax - bx) < MIN_SIZE || Math.abs(ay - by) < MIN_SIZE) {
       session.rect.hidden = true;
+      // { either: true }: Antippen geht auch (Ergebnis wie bei tap)
+      if (session.either && Math.abs(ax - bx) < MIN_SIZE && Math.abs(ay - by) < MIN_SIZE) {
+        return finish({ page: doc.pages[index], index, point: [start[0], start[1] - doc.top(index)] });
+      }
       return;
     }
     const top = doc.top(index);

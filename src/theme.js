@@ -36,6 +36,7 @@ const DEFAULTS = {
   scanFilter: 'scan',   // so sieht ein gefundenes Blatt aus: 'none' | 'scan' | 'bw'
   fingerDraw: false,    // mit dem Finger zeichnen (sonst nur S Pen)
   fingerSelect: false,  // mit dem Finger das Lasso ziehen
+  sideScroll: false,    // Blatt seitlich über den Rand scrollen (rechts/links mittiger schreiben)
 };
 
 let prefs = load();

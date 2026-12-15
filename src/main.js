@@ -47,6 +47,7 @@ import { setupFuncPanel, PLOT_ICON, GRAPH_PEN_ICON } from './funcpanel.js';
 import { buildPlot } from './plot.js';
 import { beautify as beautifyGraph } from './graph.js';
 import { setupContents, TOC_ICON } from './contents.js';
+import { setupZoomPad } from './zoompad.js';
 import { HW_ICON, createHomework, editHomework, drawHomework, hitHomework, withBox } from './homework.js';
 
 // ---------- Einstellungen ----------
@@ -109,6 +110,7 @@ let lasering = false;
 let contents = null;     // Inhaltsverzeichnis-Leiste (siehe contents.js), wird weiter unten eingerichtet
 let moreMenu = null;     // ⋮-Menü oben rechts (siehe moremenu.js)
 let toolbox = null;      // Werkzeugkasten ⊞ (siehe toolbox.js)
+let zoomPad = null;      // großes Schreibfeld unten (siehe zoompad.js)
 let picking = false;     // Stift zieht gerade einen Rahmen (Bereich wählen, siehe areapick.js)    // Laserpointer: Stift liegt gerade auf (siehe laser.js)
 
 // Rückgängig/Wiederholen: bei jeder Änderung die Knöpfe an- oder ausgrauen
@@ -126,6 +128,10 @@ let liftedPointer = null; // nach erkanntem Abheben: Stift liegt noch leicht auf
 const MIN_INK_PRESSURE = 0.04;
 // Glättet langsame Bewegungen, damit die Linie nicht zittert (siehe steady.js)
 const steady = new Steadier();
+// Wie groß ist die Schrift gerade auf dem Bildschirm? Normal: Zoom des Blatts. Beim großen
+// Schreibfeld (zoompad.js) der Zoom des Schreibfelds – davon hängt das Glätten ab.
+let inputScale = null;
+const inkScale = () => inputScale || view.scale;
 
 // ---------- Was die App tun kann ----------
 // input.js ruft diese Funktionen auf, je nachdem was Stift und Finger machen.
@@ -225,16 +231,16 @@ const app = {
 
     if (current.simulatePressure) {
       for (const raw of points) {
-        const p = steady.add(raw, view.scale);
+        const p = steady.add(raw, inkScale());
         if (p) current.points.push(p);
       }
     } else {
       // Echter Stift: jeden Punkt auf "eigentlich schon abgehoben" prüfen (siehe lift.js)
       for (let k = 0; k < points.length; k++) {
-        const p = steady.add(points[k], view.scale);
+        const p = steady.add(points[k], inkScale());
         if (!p) continue; // noch zu nah am letzten Punkt (langsames Schreiben)
         current.points.push(inkPoint(p));
-        const verdict = lift.add(p, current.points.length - 1, view.scale);
+        const verdict = lift.add(p, current.points.length - 1, inkScale());
         if (verdict?.trimStart) {
           current.points.splice(0, verdict.trimStart);
         } else if (verdict?.cut !== undefined) {
@@ -273,12 +279,12 @@ const app = {
     if (shapeDrag) return finishShapeDrag();
     if (current && !current.straight) {
       // Der Strich endet genau dort, wo der Stift war (die Glättung hängt minimal hinterher)
-      const end = steady.finish(view.scale);
+      const end = steady.finish(inkScale());
       if (end) {
         if (current.simulatePressure) current.points.push(end);
         else {
           current.points.push(inkPoint(end));
-          lift.add(end, current.points.length - 1, view.scale);
+          lift.add(end, current.points.length - 1, inkScale());
         }
       }
     }
@@ -329,6 +335,7 @@ const app = {
     const [x, y] = pos;
     const r = tools.eraser.size;
     renderer.setOverlay({
+      screen: true, // Bildschirm-Koordinaten des Blatts (nicht ins Schreibfeld übernehmen)
       box: { minX: x - r - 2, minY: y - r - 2, maxX: x + r + 2, maxY: y + r + 2 },
       draw(ctx, rend) {
         ctx.setTransform(rend.dpr, 0, 0, rend.dpr, 0, 0);
@@ -496,7 +503,7 @@ function beginStroke(point, pointerType) {
   lift.reset();
   steady.reset(point);
   current.points.push(inkPoint(point));
-  if (!current.simulatePressure) lift.add(point, 0, view.scale);
+  if (!current.simulatePressure) lift.add(point, 0, inkScale());
   if (tools.straighten) hold.moved(point, view.scale);
   drawCurrentStroke();
 }
@@ -1064,6 +1071,7 @@ function afterViewChange() {
   pages?.onViewChange();
   contents?.updateCurrent();
   placeScanChip();
+  zoomPad?.place();
   scheduleSession();
 }
 
@@ -1099,6 +1107,36 @@ function placeScanChip() {
 }
 
 const input = setupInput(canvas, app);
+
+// Großes Schreibfeld (siehe zoompad.js): Stelle wählen, unten groß schreiben
+const zoomPadButton = document.getElementById('btn-zoompad');
+zoomPad = setupZoomPad({
+  stage,
+  view,
+  doc,
+  renderer,
+  app,
+  areaPick,
+  toast,
+  afterViewChange: () => afterViewChange(),
+  setInputScale: (s) => (inputScale = s),
+  beforeOpen() {
+    closeAllPopups();
+    lasso.clear();
+    textEditor.finish();
+    // Im Schreibfeld wird geschrieben: Lasso, Text, Laser … -> Stift
+    if (!['pen', 'highlighter', 'eraser', 'shape'].includes(tools.tool)) toolbar.setTool('pen');
+  },
+  onChange(on) {
+    zoomPadButton.classList.toggle('on', on);
+    zoomPadButton.setAttribute('aria-pressed', String(on));
+    stage.classList.toggle('zoompad-open', on);
+  },
+});
+zoomPadButton.addEventListener('click', () => {
+  if (zoomPad.active) zoomPad.close();
+  else zoomPad.open();
+});
 
 // ---------- Textfelder (siehe text.js und texteditor.js) ----------
 textEditor = setupTextEditor({
@@ -2365,7 +2403,7 @@ const toolboxButton = document.getElementById('btn-toolbox');
 const TOOLBOX_GROUPS = [
   { title: 'Zeichnen', ids: ['pen', 'highlighter', 'eraser', 'lasso', 'shape', 'fill', 'text', 'laser'] },
   { title: 'Mathe', ids: ['math', 'plot', 'graph', 'ruler', 'mathkeys'] },
-  { title: 'Schreibhilfen', ids: ['assist', 'convert', 'record'] },
+  { title: 'Schreibhilfen', ids: ['assist', 'zoompad', 'convert', 'record'] },
   { title: 'Einfügen und Seiten', ids: ['insert', 'addpage', 'template'] },
 ];
 const TOOLBOX_HINTS = {
@@ -2376,6 +2414,7 @@ const TOOLBOX_HINTS = {
   mathkeys: 'x², √, ≤, π, ℝ, α … als Text',
   assist: 'Zeilen geraderücken, Hilfslinie',
   convert: 'Handschrift einrahmen – wird Text',
+  zoompad: 'Unten groß schreiben, kommt klein aufs Blatt',
   record: 'Ton aufnehmen, Schrift läuft mit',
 };
 toolbox = setupToolbox({
@@ -2472,6 +2511,7 @@ new ResizeObserver(() => {
   view.setSize(stage.clientWidth, stage.clientHeight);
   renderer.resize(stage.clientWidth, stage.clientHeight);
   input.updateRect();
+  zoomPad?.resize();
   afterViewChange();
   markSized();
 }).observe(stage);
@@ -2480,8 +2520,20 @@ new ResizeObserver(() => {
 // Hell/Dunkel: Tablet gewechselt oder in den Einstellungen umgestellt (siehe theme.js)
 onPrefsChange((key) => {
   if (key === 'theme' || key === 'all') applyTheme();
+  if (key === 'sideScroll' || key === 'all') applySideScroll();
 });
 applyTheme();
+
+// Seitlich über den Blattrand scrollen (⋮-Menü / Einstellungen): Das Blatt darf so weit zur Seite
+// rutschen, dass der rechte (oder linke) Rand etwa in der Bildschirmmitte liegt – zum bequemeren
+// Schreiben am Rand. Aus: Das Blatt springt wieder in die Mitte.
+const SIDE_ROOM = 0.4;
+function applySideScroll() {
+  view.sideRoom = getPrefs().sideScroll ? SIDE_ROOM : 0;
+  view.clamp();
+  afterViewChange();
+}
+view.sideRoom = getPrefs().sideScroll ? SIDE_ROOM : 0;
 
 // ---------- Knöpfe oben ----------
 zoomButton.addEventListener('click', () => {
@@ -2829,6 +2881,7 @@ async function leaveNote() {
   assist.reset();
   laser.clear();
   areaPick.cancel();
+  zoomPad?.close();
   mathHelp.close();
   contents?.reset();
   await audio.leave(); // läuft eine Aufnahme, wird sie jetzt gespeichert
@@ -2923,6 +2976,7 @@ moreEntries.push({
 
 // ⋮-Menü: Finger (Standard: aus – der Finger scrollt nur, geschrieben wird mit dem S Pen)
 const FINGER_DRAW_ICON = '<svg viewBox="0 0 24 24"><path d="M9 12.5V5.8a1.6 1.6 0 0 1 3.2 0V11"/><path d="M12.2 10.2V9a1.6 1.6 0 0 1 3.2 0v2.2"/><path d="M15.4 10.6a1.6 1.6 0 0 1 3.1.4v3.2a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.7-2.3L5 15.2a1.5 1.5 0 0 1 2.3-1.9L9 15"/><path d="M3 4.5c1.5-1.2 3-1.2 4.2 0" stroke-dasharray="1.5 1.5"/></svg>';
+const SIDE_SCROLL_ICON = '<svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="16" rx="1.5"/><path d="M2.5 12h3M4 10.3 2.3 12 4 13.7M21.5 12h-3M20 10.3l1.7 1.7-1.7 1.7"/></svg>';
 const FINGER_SELECT_ICON = '<svg viewBox="0 0 24 24"><path d="M9 12.5V5.8a1.6 1.6 0 0 1 3.2 0V11"/><path d="M12.2 10.2V9a1.6 1.6 0 0 1 3.2 0v2.2"/><path d="M15.4 10.6a1.6 1.6 0 0 1 3.1.4v3.2a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.7-2.3L5 15.2a1.5 1.5 0 0 1 2.3-1.9L9 15"/><path d="M14 3.2c3 0 5.5 1.2 5.5 2.8S17 8.8 14 8.8" stroke-dasharray="1.6 1.4"/></svg>';
 moreEntries.push({
   group: 'Finger',
@@ -2932,6 +2986,20 @@ moreEntries.push({
     hint: 'Stift, Textmarker, Radierer, Formen – scrollen dann mit 2 Fingern',
     toggle: Boolean(getPrefs().fingerDraw),
     run: () => setPref('fingerDraw', !getPrefs().fingerDraw),
+  }),
+});
+moreEntries.push({
+  group: 'Finger',
+  row: () => ({
+    icon: SIDE_SCROLL_ICON,
+    label: 'Seitlich über den Rand scrollen',
+    hint: 'Blatt mit einem Finger nach links/rechts schieben – so schreibst du am Rand bequemer in der Mitte',
+    toggle: Boolean(getPrefs().sideScroll),
+    run: () => {
+      const on = !getPrefs().sideScroll;
+      setPref('sideScroll', on);
+      toast(on ? 'Mit einem Finger seitlich wischen – das Blatt rutscht zur Seite' : 'Blatt wieder in der Mitte');
+    },
   }),
 });
 moreEntries.push({

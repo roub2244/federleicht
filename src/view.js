@@ -25,6 +25,9 @@ export class View {
     this.height = 0;
     this.fitScale = 1;
     this.contentHeight = PAGE_HEIGHT; // Höhe aller Seiten (wird von main.js gesetzt)
+    // Seitlich über den Rand scrollen (Einstellung): so weit darf die Seite zur Seite rutschen
+    // (Anteil der Bildschirmbreite). 0 = aus: Die Seite bleibt mittig bzw. am Rand.
+    this.sideRoom = 0;
   }
 
   // Bildschirm -> Dokument
@@ -97,8 +100,12 @@ export class View {
     const w = PAGE_WIDTH * this.scale;
     const h = this.contentHeight * this.scale;
     // Seite schmaler als der Bildschirm -> waagerecht zentrieren
-    if (w + MARGIN * 2 <= this.width) this.x = (this.width - w) / 2;
-    else this.x = Math.min(MARGIN, Math.max(this.width - w - MARGIN, this.x));
+    // (mit „seitlich scrollen“: so weit zur Seite, dass der rechte oder linke Rand in die Mitte kommt)
+    const extra = this.sideRoom * this.width;
+    let lo, hi;
+    if (w + MARGIN * 2 <= this.width) lo = hi = (this.width - w) / 2;
+    else [lo, hi] = [this.width - w - MARGIN, MARGIN];
+    this.x = Math.min(hi + extra, Math.max(lo - extra, this.x));
     // Alles niedriger als der Bildschirm -> senkrecht zentrieren
     if (h + MARGIN * 2 <= this.height) this.y = (this.height - h) / 2;
     else this.y = Math.min(MARGIN, Math.max(this.height - h - MARGIN, this.y));
