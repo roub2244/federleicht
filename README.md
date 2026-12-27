@@ -81,6 +81,15 @@ Was schon geht:
   Danach „Teilen“ (WhatsApp, Mail, Drive, Classroom …) oder „Speichern“ (Downloads). Exportiert wird immer mit hellem Blatt.
 - Bilder und PDFs liegen mit in der App (IndexedDB) und kommen auch in die **Sicherung**.
 
+**Neu: PC-Version und Abgleich**
+
+- **PC-Version:** `https://roub2244.github.io/federleicht/` in Chrome oder Edge öffnen und installieren. Es ist dieselbe App.
+- **PC-Abgleich** (unten in der Seitenleiste): Tablet und PC gleichen sich über ein **privates** GitHub-Repo ab.
+  Einmal pro Gerät Repo und Zugangsschlüssel eintragen, danach läuft es von selbst. Offline geht alles weiter, abgeglichen wird später.
+  Wurde dieselbe Seite auf beiden Geräten geändert, bleibt eine Fassung als Kopie erhalten.
+- **Ordner für Jarvis** (nur am PC): Die App schreibt alle Notizen als Markdown-Text und Seitenbilder in einen Ordner,
+  den andere Programme lesen können. Mit PIN gesperrte Notizen kommen dort nicht hinein.
+
 ---
 
 ## Starten auf dem PC
@@ -147,6 +156,10 @@ npm run preview    # zeigt die fertige Version an (mit Service Worker)
 | `src/toolbarconfig.js` | Werkzeugleiste anpassen: Knöpfe ein-/ausblenden und per Ziehen umordnen |
 | `src/assist.js` | **Handschrifthilfe:** Hilfslinie beim Schreiben, Zeilen geraderücken, auf die Linien setzen |
 | `src/convert.js` | **Handschrift zu Text:** Zeilen finden, geradedrehen, mit Tesseract (offline, deutsch) lesen, Textfeld sauber ausrichten |
+| `src/sync.js` | **Abgleich** zwischen Tablet und PC (Drei-Wege-Vergleich: hier, dort, zuletzt) |
+| `src/github.js` / `src/syncdb.js` | Private Ablage bei GitHub / Merkzettel des Abgleichs auf dem Gerät |
+| `src/pcfolder.js` / `src/notetext.js` | Am PC: Notizen als Text und Seitenbilder in einen Ordner schreiben |
+| `src/syncui.js` | Fenster „PC-Abgleich“ |
 | `src/folders.js` / `src/foldericons.js` | Ordner mit Farbe, Symbol (oder eigenem Zeichen) und Unterordnern |
 | `src/debug.js` | Das Diagnose-Fenster |
 | `src/sw.js` | Der Service Worker: speichert alle Dateien, damit die App offline läuft |

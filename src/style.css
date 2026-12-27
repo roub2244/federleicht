@@ -1798,7 +1798,8 @@ body {
   text-overflow: ellipsis;
 }
 
-.h-item small {
+.h-item small,
+.h-link small {
   font-size: 13px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -9306,5 +9307,111 @@ html.in-pane.pane-R.drop-edge body::after {
 @media (max-width: 900px) {
   .zp-btn span {
     display: none;
+  }
+}
+
+/* ---------- PC-Abgleich (siehe syncui.js) ---------- */
+.sy-text {
+  margin: 4px 2px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.sy-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: sy;
+}
+.sy-steps li {
+  counter-increment: sy;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 2px 12px 40px;
+  border-bottom: 1px solid var(--line);
+}
+.sy-steps li:last-child {
+  border-bottom: 0;
+}
+.sy-steps li::before {
+  content: counter(sy);
+  position: absolute;
+  left: 2px;
+  top: 12px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 26px;
+  text-align: center;
+}
+.sy-steps span {
+  flex: 1;
+  min-width: 0;
+}
+.sy-steps b {
+  font-size: 15px;
+  font-weight: 650;
+}
+.sy-steps small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.sy-steps small b {
+  font-size: inherit;
+  color: var(--text);
+}
+.sy-steps a.dlg-btn,
+.st .st-row .dlg-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sy-steps li.sy-form {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sy-form span {
+  flex-basis: 100%;
+}
+.sy-form .dlg-input {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+.sy-form .dlg-btn {
+  flex: none;
+  padding: 0 20px;
+}
+.sy-err {
+  margin: 0 2px 4px;
+  font-size: 14px;
+  color: #e03131;
+}
+.sy-err:empty {
+  display: none;
+}
+.st-row .sy-error {
+  color: #e03131;
+}
+.sy-wide {
+  width: 100%;
+}
+@media (max-width: 560px) {
+  .sy-steps li {
+    flex-wrap: wrap;
   }
 }
