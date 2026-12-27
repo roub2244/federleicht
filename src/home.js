@@ -28,6 +28,9 @@ import { openMarks, HW_ICON } from './homework.js';
 import { openSettings } from './settings.js';
 import { getPrefs, onPrefsChange } from './theme.js';
 import * as lock from './lock.js';
+import { openSyncDialog, syncLabel } from './syncui.js';
+import { onSyncStatus } from './sync.js';
+import { onFolderStatus } from './pcfolder.js';
 import { needsIndex, indexNote, queryWords, searchNote, matchText, norm } from './searchindex.js';
 
 export { FOLDER_COLORS };
@@ -61,6 +64,7 @@ const ICON = {
   move: '<svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M10 13.5h5M13 11l2.5 2.5L13 16"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h2"/></svg>',
   restore: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/></svg>',
+  sync: '<svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="13" height="9.5" rx="1.8"/><path d="M7 18h5M9.5 14v4"/><rect x="15" y="10.5" width="6" height="9.5" rx="1.5" style="fill:var(--side, none)"/></svg>',
   backup: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 15.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg>',
   upload: '<svg viewBox="0 0 24 24"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5"/><path d="M4.5 15.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
@@ -143,6 +147,7 @@ export function setupHome(api) {
       <nav class="h-nav"></nav>
       <div class="h-side-foot">
         <button class="h-link" data-act="settings">${ICON.gear}<span>Einstellungen</span></button>
+        <button class="h-link" data-act="sync">${ICON.sync}<span>PC-Abgleich</span><small class="h-sync"></small></button>
         <button class="h-link" data-act="backup">${ICON.backup}<span>Sicherung</span></button>
         <button class="h-link" data-act="pin">${ICON.key}<span>PIN und Sperre</span></button>
       </div>
@@ -176,6 +181,13 @@ export function setupHome(api) {
   const empty = root.querySelector('.h-empty');
   const pop = root.querySelector('.h-menu-pop');
   const searchInput = root.querySelector('.h-search input');
+
+  // Stand des Abgleichs in der Seitenleiste
+  const drawSync = () => (root.querySelector('.h-sync').textContent = syncLabel());
+  onSyncStatus(drawSync);
+  onFolderStatus(drawSync);
+  setInterval(drawSync, 60000);
+  drawSync();
 
   // PDF öffnen: wird eine neue Notiz (im gerade offenen Ordner), auf deren Seiten man schreiben kann
   const pdfInput = document.createElement('input');
@@ -300,6 +312,7 @@ export function setupHome(api) {
     }
     grid.innerHTML = html;
     renderSelection(list);
+    setTimeout(runThumbs, 300);
     empty.hidden = list.length > 0 || (showFolders && sub.length > 0);
     if (!empty.hidden) empty.innerHTML = emptyText();
     drawThumbs(list);
@@ -554,6 +567,7 @@ export function setupHome(api) {
     if (act === 'new-folder') return newFolder();
     if (act === 'sort') return openSortMenu(t.closest('button'));
     if (act === 'settings') return showSettings();
+    if (act === 'sync') return openSyncDialog();
     if (act === 'backup') return openBackupMenu(t.closest('button'));
     if (act === 'pin') return openPinMenu(t.closest('button'));
     if (act === 'lock') {
@@ -955,6 +969,29 @@ export function setupHome(api) {
     }
   }
 
+  // Notizen vom anderen Gerät haben noch kein Vorschaubild -> nach und nach malen
+  let thumbing = false;
+  async function runThumbs() {
+    if (thumbing) return;
+    thumbing = true;
+    const tried = new Set();
+    try {
+      for (;;) {
+        const n = visibleNotes().find((x) => !tried.has(x.id) && (!x.thumbLight || x.thumbStale));
+        if (!n || root.hidden) break;
+        tried.add(n.id);
+        const thumbs = await api.makeThumbs(n).catch(() => null);
+        const latest = thumbs && (await store.getNote(n.id));
+        if (!latest || latest.updated !== n.updated || root.hidden) continue;
+        await store.putNote(Object.assign(latest, thumbs));
+        Object.assign(n, thumbs);
+        drawThumbs([n]);
+      }
+    } finally {
+      thumbing = false;
+    }
+  }
+
   // ---------- Mehrfachauswahl ----------
   function startSelection(id) {
     closeMenu();
@@ -1336,6 +1373,12 @@ export function setupHome(api) {
     },
     get open() {
       return !root.hidden;
+    },
+    // Der Abgleich hat etwas Neues geholt
+    async reload() {
+      if (root.hidden) return;
+      await reload();
+      runIndexer();
     },
     // Hell/Dunkel gewechselt -> Vorschaubilder neu
     refresh() {

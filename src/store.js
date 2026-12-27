@@ -72,6 +72,14 @@ async function store(name, mode = 'readonly') {
   return db.transaction(name, mode).objectStore(name);
 }
 
+// ---------- Bescheid sagen, wenn sich etwas ändert ----------
+// Der Abgleich (sync.js) und der PC-Ordner (pcfolder.js) hören hier zu.
+const changeListeners = new Set();
+export const onStoreChange = (fn) => changeListeners.add(fn);
+const changed = () => {
+  for (const fn of changeListeners) fn();
+};
+
 // ---------- Notizen ----------
 
 export async function getAllNotes() {
@@ -86,7 +94,8 @@ export async function putNote(note) {
   const db = await openDB();
   const tx = db.transaction('notes', 'readwrite');
   tx.objectStore('notes').put(note);
-  return finished(tx);
+  await finished(tx);
+  changed();
 }
 
 // Seiten einer Notiz laden (in der richtigen Reihenfolge, fehlende werden übersprungen)
@@ -98,6 +107,16 @@ export async function getPages(ids) {
   return pages.filter(Boolean);
 }
 
+// Notiz und ihre Seiten zusammen lesen (in einem Rutsch, damit beides zueinander passt)
+export async function getNoteWithPages(id) {
+  const db = await openDB();
+  const tx = db.transaction(['notes', 'pages']);
+  const note = await done(tx.objectStore('notes').get(id));
+  if (!note) return null;
+  const pages = await Promise.all((note.pageIds || []).map((pid) => done(tx.objectStore('pages').get(pid))));
+  return { note, pages: pages.filter(Boolean) };
+}
+
 // Alles zu einer Notiz in EINEM Rutsch speichern ("Transaktion"):
 // Entweder klappt alles oder gar nichts – es kann keine halbe Notiz entstehen.
 export async function saveNote(note, pages, removedPageIds = []) {
@@ -107,7 +126,8 @@ export async function saveNote(note, pages, removedPageIds = []) {
   for (const p of pages) ps.put(p);
   for (const id of removedPageIds) ps.delete(id);
   tx.objectStore('notes').put(note);
-  return finished(tx);
+  await finished(tx);
+  changed();
 }
 
 // Notiz endgültig löschen (mit allen Seiten)
@@ -117,7 +137,8 @@ export async function deleteNoteForever(note) {
   const ps = tx.objectStore('pages');
   for (const id of note.pageIds) ps.delete(id);
   tx.objectStore('notes').delete(note.id);
-  return finished(tx);
+  await finished(tx);
+  changed();
 }
 
 // ---------- Dateien (Bilder, PDFs) ----------
@@ -133,6 +154,10 @@ export async function putBlob(id, blob) {
 export async function getBlob(id) {
   const row = await done((await store('blobs')).get(id));
   return row?.blob || null;
+}
+
+export async function getBlobIds() {
+  return done((await store('blobs')).getAllKeys());
 }
 
 export async function deleteBlob(id) {
@@ -168,7 +193,8 @@ export async function putFolder(folder) {
   const db = await openDB();
   const tx = db.transaction('folders', 'readwrite');
   tx.objectStore('folders').put(folder);
-  return finished(tx);
+  await finished(tx);
+  changed();
 }
 
 export async function deleteFolder(id) {
@@ -181,7 +207,8 @@ export async function deleteFolder(id) {
   for (const n of all) {
     if (n.folderId === id) notes.put({ ...n, folderId: null });
   }
-  return finished(tx);
+  await finished(tx);
+  changed();
 }
 
 // ---------- Striche ein- und auspacken ----------
@@ -274,13 +301,13 @@ export function unpackPage(d) {
 // ---------- Sicherung (Datei) ----------
 // Alles in eine Datei: Ordner, Notizen, Seiten. Die Punkte als Base64-Text (kompakt).
 
-function bytesToBase64(bytes) {
+export function bytesToBase64(bytes) {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
 
-function base64ToBytes(text) {
+export function base64ToBytes(text) {
   const s = atob(text);
   const bytes = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
@@ -294,6 +321,10 @@ function toBase64(f32) {
 function fromBase64(text) {
   return new Float32Array(base64ToBytes(text).buffer);
 }
+
+// Eine Seite so verpacken, dass sie in eine Textdatei (JSON) passt – und zurück
+export const pageToJson = (p) => ({ ...p, strokes: p.strokes.map((s) => (s.pts ? { ...s, pts: toBase64(s.pts) } : s)) });
+export const pageFromJson = (p) => ({ ...p, strokes: p.strokes.map((s) => (s.pts ? { ...s, pts: fromBase64(s.pts) } : s)) });
 
 const EXTRA_KEYS = ['federleicht.timetable', 'federleicht.tasks', 'federleicht.prefs', 'federleicht.typing'];
 
@@ -321,7 +352,7 @@ export async function exportAll() {
     folders,
     // Vorschaubilder lassen wir weg, die malt die App beim nächsten Öffnen neu
     notes: notes.map(({ thumbLight, thumbDark, ...n }) => n),
-    pages: pages.map((p) => ({ ...p, strokes: p.strokes.map((s) => (s.pts ? { ...s, pts: toBase64(s.pts) } : s)) })),
+    pages: pages.map(pageToJson),
   };
 }
 
@@ -336,13 +367,12 @@ export async function importAll(data) {
   }
   for (const f of data.folders || []) tx.objectStore('folders').put(f);
   for (const n of data.notes) tx.objectStore('notes').put({ ...n, thumbStale: true });
-  for (const p of data.pages || []) {
-    tx.objectStore('pages').put({ ...p, strokes: p.strokes.map((s) => (s.pts ? { ...s, pts: fromBase64(s.pts) } : s)) });
-  }
+  for (const p of data.pages || []) tx.objectStore('pages').put(pageFromJson(p));
   await finished(tx);
   for (const [k, v] of Object.entries(data.extras || {})) {
     if (EXTRA_KEYS.includes(k) && typeof v === 'string') localStorage.setItem(k, v);
   }
+  changed();
   return data.notes.length;
 }
 

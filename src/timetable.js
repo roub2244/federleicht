@@ -124,6 +124,12 @@ export function save() {
   for (const fn of listeners) fn();
 }
 
+// Der Abgleich hat einen neueren Plan geholt (siehe sync.js)
+export function reload() {
+  data = load();
+  for (const fn of listeners) fn();
+}
+
 export const timetable = () => data;
 export const onChange = (fn) => listeners.add(fn);
 

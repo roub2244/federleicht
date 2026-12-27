@@ -48,6 +48,8 @@ import { buildPlot } from './plot.js';
 import { beautify as beautifyGraph } from './graph.js';
 import { setupContents, TOC_ICON } from './contents.js';
 import { setupZoomPad } from './zoompad.js';
+import { setupSync, holdNote, schedule as scheduleSync } from './sync.js';
+import { setupFolder, scheduleFolder } from './pcfolder.js';
 import { HW_ICON, createHomework, editHomework, drawHomework, hitHomework, withBox } from './homework.js';
 
 // ---------- Einstellungen ----------
@@ -2696,8 +2698,7 @@ function scheduleThumb() {
 }
 
 // Vorschaubild der ersten Seite – einmal mit hellem und einmal mit dunklem Blatt
-async function makeThumbs() {
-  const page = doc.pages[0];
+async function makeThumbs(page = doc.pages[0]) {
   await ensureLoaded(imageIdsOf([page])); // Bilder und PDF erst laden, sonst fehlen sie im Vorschaubild
   const saved = { ...inkTheme };
   const canvases = [false, true].map((darkMode) => {
@@ -2784,6 +2785,7 @@ async function openNote(id, savedView = null, focus = null) {
   // Gesperrte Notiz (oder in gesperrtem Ordner): erst PIN (siehe lock.js)
   if (lock.isNoteLocked(meta, await store.getAllFolders()) && !(await lock.unlock('Notiz gesperrt'))) return false;
   await leaveNote();
+  releaseNote = holdNote(id); // andere Fenster wissen jetzt: Diese Notiz ist offen (siehe sync.js)
   const loaded = (await store.getPages(meta.pageIds || [])).map(store.unpackPage);
 
   stopScrollAnimation();
@@ -2893,15 +2895,18 @@ async function leaveNote() {
     await store.deleteNoteForever(leaving);
   }
   note = null;
+  releaseNote();
   history.clear();
   paneSend({ act: 'note', id: null });
 }
+let releaseNote = () => {};
 
 async function goHome() {
   await leaveNote();
   showTitle();
   saveSession();
   await home.show();
+  scheduleSync(1500);
 }
 
 home = setupHome({
@@ -2909,6 +2914,11 @@ home = setupHome({
   createNote,
   createNoteFromPdf,
   darkPaper: () => renderer.darkPaper,
+  // Vorschaubild für eine Notiz, die vom anderen Gerät kam
+  async makeThumbs(n) {
+    const [first] = await store.getPages((n.pageIds || []).slice(0, 1));
+    return first ? { ...(await makeThumbs(store.unpackPage(first))), thumbAt: Date.now(), thumbStale: false } : null;
+  },
 });
 
 document.getElementById('btn-home').addEventListener('click', goHome);
@@ -3074,6 +3084,35 @@ async function boot() {
   document.documentElement.classList.remove('booting');
 }
 boot();
+
+// ---------- Abgleich mit dem anderen Gerät (siehe sync.js) und Ordner am PC (siehe pcfolder.js) ----------
+let lastInputAt = 0;
+for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel']) {
+  window.addEventListener(type, () => (lastInputAt = Date.now()), { capture: true, passive: true });
+}
+setupSync({
+  openId: () => note?.id || null,
+  // Die offene Notiz nur austauschen, wenn alles gespeichert ist und du gerade nichts machst
+  canReplace: () =>
+    !dirtyPages.size && !noteDirty && !saveTimer && !current && !erasing && !textEditor.active && !audio.recording && !audio.playing && !zoomPad?.active && !document.querySelector('.dlg-back') && Date.now() - lastInputAt > 4000,
+  async replaced(id) {
+    const at = captureView();
+    lasso.clear();
+    dirtyPages.clear();
+    noteDirty = thumbDirty = false;
+    clearTimeout(thumbTimer);
+    thumbTimer = 0;
+    note = null; // nichts mehr speichern: Im Speicher liegt schon die neue Fassung
+    releaseNote();
+    if (!(await openNote(id, at))) await goHome();
+  },
+  changed(res) {
+    home.reload();
+    scheduleFolder(1500);
+    if (res.copies) toast('Auf beiden Geräten geändert: Deine Fassung liegt als Kopie daneben');
+  },
+});
+if (!PANE) setupFolder().catch((err) => console.warn('Ordner am PC', err));
 
 // ---------- Offline-Fähigkeit ----------
 // Den Service Worker nur in der fertigen Version anmelden (nicht beim Entwickeln)
